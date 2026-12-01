@@ -1,0 +1,16 @@
+class OpenmetricsUi
+{
+    PROP(QString state="starting" READONLY)
+    PROP(QString statusText="" READONLY)
+    PROP(QString grafanaUrl="" READONLY)
+    PROP(QString prometheusUrl="" READONLY)
+    PROP(QString metricsUrl="" READONLY)
+    PROP(QString scrapedModules="[]" READONLY)
+    PROP(QString dataDir="" READONLY)
+    PROP(QString versions="" READONLY)
+    PROP(QString summary="{}" READONLY)
+
+    SLOT(bool restart())
+    SLOT(bool stop())
+    SLOT(bool rescan())
+}

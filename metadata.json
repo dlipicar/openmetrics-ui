@@ -1,0 +1,28 @@
+{
+  "name": "openmetrics_ui",
+  "display_name": "Metrics",
+  "version": "0.1.0",
+  "type": "ui_qml",
+  "interface": "universal",
+  "category": "monitoring",
+  "description": "Prometheus + Grafana for Logos modules: scrapes every loaded module through openmetrics and shows Grafana dashboards, with a Logos Delivery dashboard out of the box.",
+  "main": "openmetrics_ui_plugin",
+  "icon": "src/icons/icon.png",
+  "view": "qml/Main.qml",
+  "dependencies": ["openmetrics"],
+  "codegen": { "rep": "src/openmetrics_ui.rep" },
+
+  "nix": {
+    "packages": {
+      "build": [],
+      "runtime": []
+    },
+    "external_libraries": [],
+    "cmake": {
+      "find_packages": [],
+      "extra_sources": [],
+      "extra_include_dirs": [],
+      "extra_link_libraries": []
+    }
+  }
+}

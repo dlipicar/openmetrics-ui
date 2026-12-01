@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@main
+        with:
+          extra-conf: |
+            extra-substituters = https://cache.nix.logos.co/public
+            extra-trusted-public-keys = public:zaDAOkd+E3cQyFm9J7qejQYd9HoLJc1SJvnk68hNWeI=
+
+      - name: Build the plugin
+        run: nix build -L
+
+      - name: Build the installable package
+        run: nix build .#lgx -L
+
+      - name: Check the dashboards are valid JSON
+        run: for f in src/dashboards/*.json; do jq -e '.uid and .panels' "$f" > /dev/null; done
+
+      - name: UI integration test
+        if: runner.os == 'Linux'
+        run: nix build .#integration-test -L

@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/dashboards">
+        <file alias="logos-delivery.json">dashboards/logos-delivery.json</file>
+        <file alias="logos-modules.json">dashboards/logos-modules.json</file>
+    </qresource>
+</RCC>
