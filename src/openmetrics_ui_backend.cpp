@@ -14,6 +14,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProcessEnvironment>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QTcpServer>
@@ -193,6 +194,24 @@ bool OpenmetricsUiBackend::rescan()
     m_probes.clear();
     discover();
     return true;
+}
+
+bool OpenmetricsUiBackend::openDashboard(QString uid)
+{
+    static const QRegularExpression validUid(QStringLiteral("^[A-Za-z0-9_-]+$"));
+    if (grafanaUrl().isEmpty() || !validUid.match(uid).hasMatch())
+        return false;
+    const QString url = grafanaUrl() + QStringLiteral("/d/%1?orgId=1&refresh=10s").arg(uid);
+#if defined(Q_OS_MACOS)
+    const bool ok = QProcess::startDetached(QStringLiteral("open"), {url});
+#elif defined(Q_OS_WIN)
+    const bool ok = QProcess::startDetached(QStringLiteral("rundll32"), {QStringLiteral("url.dll,FileProtocolHandler"), url});
+#else
+    const bool ok = QProcess::startDetached(QStringLiteral("xdg-open"), {url});
+#endif
+    if (!ok)
+        note(QStringLiteral("cannot open a browser for %1").arg(url));
+    return ok;
 }
 
 QString OpenmetricsUiBackend::path(const QString& relative) const

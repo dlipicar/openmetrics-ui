@@ -2,9 +2,12 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
+import Logos.Theme
+import Logos.Controls
+
 Rectangle {
     id: root
-    color: "#0d1117"
+    color: Theme.palette.background
 
     readonly property var backend: logos.module("openmetrics_ui")
     property bool ready: false
@@ -23,18 +26,6 @@ Rectangle {
     // Basecamp crashes when QtWebView is initialised after its QApplication.
     readonly property bool canEmbed: Qt.application.name === "LogosStandalone"
     property var webView: null
-
-    palette.button: "#21262d"
-    palette.buttonText: "#e6edf3"
-    palette.window: "#161b22"
-    palette.windowText: "#e6edf3"
-    palette.base: "#0d1117"
-    palette.text: "#e6edf3"
-    palette.highlight: "#1f6feb"
-    palette.highlightedText: "#ffffff"
-    palette.mid: "#30363d"
-    palette.light: "#30363d"
-    palette.dark: "#30363d"
 
     Connections {
         target: logos
@@ -56,6 +47,10 @@ Rectangle {
         logos.watch(reply, function () {}, function (e) { console.warn("openmetrics_ui:", e) })
     }
 
+    function openGrafana() {
+        call(backend.openDashboard(dashboard))
+    }
+
     function updateWebView() {
         if (!canEmbed)
             return
@@ -73,6 +68,13 @@ Rectangle {
             if (show && webView.url.toString() !== dashboardUrl)
                 webView.url = dashboardUrl
         }
+    }
+
+    function stateColor(s) {
+        return s === "running" ? Theme.palette.success
+             : s === "error" ? Theme.palette.error
+             : s === "stopped" ? Theme.palette.textSecondary
+             : Theme.palette.warning
     }
 
     function fmt(v, unit) {
@@ -93,93 +95,58 @@ Rectangle {
         return Number.isInteger(v) ? v.toString() : v.toFixed(1)
     }
 
-    component Pill: Rectangle {
-        property alias text: label.text
-        property color tone: "#30363d"
-        radius: height / 2
-        color: Qt.rgba(tone.r, tone.g, tone.b, 0.18)
-        border.color: tone
-        implicitHeight: 22
-        implicitWidth: label.implicitWidth + 18
-        Text {
-            id: label
-            anchors.centerIn: parent
-            color: "#e6edf3"
-            font.pixelSize: 11
-        }
-    }
-
-    component Tile: Rectangle {
-        property string label
-        property string value
-        Layout.fillWidth: true
-        Layout.preferredHeight: 72
-        radius: 6
-        color: "#161b22"
-        border.color: "#30363d"
-        Column {
-            anchors.fill: parent
-            anchors.margins: 12
-            spacing: 6
-            Text { text: label; color: "#8b949e"; font.pixelSize: 12 }
-            Text { text: value; color: "#e6edf3"; font.pixelSize: 22; font.bold: true }
-        }
-    }
-
     ColumnLayout {
         anchors.fill: parent
-        spacing: 0
+        anchors.margins: Theme.spacing.small
+        spacing: Theme.spacing.small
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 48
-            color: "#161b22"
+            Layout.preferredHeight: header.implicitHeight + Theme.spacing.medium * 2
+            color: Theme.palette.backgroundSecondary
+            radius: Theme.spacing.radiusMedium
+            border.width: 1
+            border.color: Theme.palette.borderHairline
 
             RowLayout {
+                id: header
                 anchors.fill: parent
-                anchors.leftMargin: 16
-                anchors.rightMargin: 8
-                spacing: 10
+                anchors.margins: Theme.spacing.medium
+                spacing: Theme.spacing.medium
 
-                Text {
+                LogosText {
                     text: "Metrics"
-                    color: "#e6edf3"
-                    font.pixelSize: 16
-                    font.bold: true
+                    font.pixelSize: Theme.typography.panelTitleText
+                    font.weight: Theme.typography.weightBold
                 }
 
-                Pill {
-                    text: root.stackState
-                    tone: root.stackState === "running" ? "#3fb950"
-                        : root.stackState === "error" ? "#f85149"
-                        : root.stackState === "stopped" ? "#8b949e" : "#d29922"
+                LogosBadge {
+                    text: root.stackState.toUpperCase()
+                    color: root.stateColor(root.stackState)
                 }
 
                 Flow {
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
-                    spacing: 6
+                    spacing: Theme.spacing.small
                     clip: true
                     Repeater {
                         model: root.scraped
-                        Pill {
+                        LogosBadge {
                             text: modelData.name
-                            tone: "#388bfd"
-                            ToolTip.visible: hover.hovered
-                            ToolTip.text: modelData.format === "text" ? "collectOpenMetricsText()" : "collectMetrics()"
-                            HoverHandler { id: hover }
+                            color: Theme.palette.info
                         }
                     }
-                    Text {
+                    LogosText {
                         visible: root.scraped.length === 0 && root.ready
                         text: "no modules exporting metrics yet"
-                        color: "#8b949e"
-                        font.pixelSize: 11
+                        color: Theme.palette.textSecondary
+                        font.pixelSize: Theme.typography.secondaryText
                     }
                 }
 
-                ComboBox {
-                    Layout.preferredWidth: 170
+                LogosComboBox {
+                    Layout.preferredWidth: 180
                     textRole: "title"
                     valueRole: "uid"
                     model: [
@@ -189,13 +156,15 @@ Rectangle {
                     onActivated: root.dashboard = currentValue
                 }
 
-                Button {
+                LogosButton {
                     text: "Open in browser"
+                    compact: true
                     enabled: root.dashboardUrl !== ""
-                    onClicked: Qt.openUrlExternally(root.dashboardUrl)
+                    onClicked: root.openGrafana()
                 }
-                Button {
+                LogosButton {
                     text: "Restart"
+                    compact: true
                     enabled: root.ready
                     onClicked: root.call(root.backend.restart())
                 }
@@ -211,179 +180,172 @@ Rectangle {
                 anchors.fill: parent
             }
 
-            ScrollView {
+            LogosScrollView {
+                id: scroll
                 anchors.fill: parent
                 visible: !root.webView || !root.webView.visible
                 contentWidth: availableWidth
 
                 ColumnLayout {
-                    width: parent.width
-                    spacing: 16
+                    width: scroll.availableWidth
+                    spacing: Theme.spacing.large
 
-                    Item { Layout.preferredHeight: 8 }
-
-                    ColumnLayout {
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredWidth: Math.min(root.width - 48, 900)
-                        spacing: 16
-
-                        RowLayout {
-                            spacing: 12
-                            visible: root.stackState !== "running"
-                            BusyIndicator {
-                                running: visible
-                                visible: root.stackState === "starting" || root.stackState === "downloading"
-                                    || root.stackState === "connecting"
-                                Layout.preferredWidth: 32
-                                Layout.preferredHeight: 32
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                wrapMode: Text.WordWrap
-                                color: root.stackState === "error" ? "#f85149" : "#e6edf3"
-                                font.pixelSize: 14
-                                text: root.statusText
-                            }
-                            Button {
-                                visible: root.stackState === "error" || root.stackState === "stopped"
-                                text: root.stackState === "stopped" ? "Start" : "Retry"
-                                onClicked: root.call(root.backend.restart())
-                            }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.topMargin: Theme.spacing.small
+                        spacing: Theme.spacing.medium
+                        visible: root.stackState !== "running" && root.stackState !== "error"
+                        LogosSpinner {
+                            running: visible
+                            visible: root.stackState !== "stopped"
+                            Layout.preferredWidth: 32
+                            Layout.preferredHeight: 32
                         }
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 64
-                            visible: root.dashboardUrl !== ""
-                            radius: 6
-                            color: "#161b22"
-                            border.color: "#1f6feb"
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.margins: 14
-                                spacing: 12
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 2
-                                    Text {
-                                        text: "Grafana dashboards are ready"
-                                        color: "#e6edf3"
-                                        font.pixelSize: 14
-                                        font.bold: true
-                                    }
-                                    TextEdit {
-                                        Layout.fillWidth: true
-                                        readOnly: true
-                                        selectByMouse: true
-                                        color: "#58a6ff"
-                                        font.pixelSize: 12
-                                        text: root.dashboardUrl
-                                    }
-                                }
-                                Button {
-                                    text: "Open Grafana"
-                                    highlighted: true
-                                    onClicked: Qt.openUrlExternally(root.dashboardUrl)
-                                }
-                            }
-                        }
-
-                        Text {
-                            visible: root.stackState === "running"
-                            text: root.delivery
-                                ? "Logos Delivery  ·  " + (root.delivery.version || "")
-                                : "Logos Delivery"
-                            color: "#e6edf3"
-                            font.pixelSize: 16
-                            font.bold: true
-                        }
-
-                        Text {
-                            visible: root.stackState === "running" && !root.delivery
+                        LogosText {
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
-                            text: "No Delivery node is reporting yet. Start one (e.g. in the Delivery Demo) and its metrics appear here within a few seconds."
-                            color: "#8b949e"
-                            font.pixelSize: 13
+                            text: root.statusText
                         }
-
-                        GridLayout {
-                            visible: root.delivery !== null
-                            Layout.fillWidth: true
-                            columns: Math.max(2, Math.min(5, Math.floor((root.width - 48) / 170)))
-                            columnSpacing: 10
-                            rowSpacing: 10
-
-                            Tile { label: "Connected peers"; value: root.fmt(root.delivery ? root.delivery.peers : NaN) }
-                            Tile { label: "Relay peers"; value: root.fmt(root.delivery ? root.delivery.relayPeers : NaN) }
-                            Tile { label: "Messages / min"; value: root.fmt(root.delivery ? root.delivery.messagesPerMin : NaN) }
-                            Tile { label: "Relay in"; value: root.fmt(root.delivery ? root.delivery.relayInBps : NaN, "bps") }
-                            Tile { label: "Relay out"; value: root.fmt(root.delivery ? root.delivery.relayOutBps : NaN, "bps") }
-                            Tile { label: "Peer store"; value: root.fmt(root.delivery ? root.delivery.peerStore : NaN) }
-                            Tile { label: "Kademlia peers"; value: root.fmt(root.delivery ? root.delivery.kadPeers : NaN) }
-                            Tile { label: "Mix pool"; value: root.fmt(root.delivery ? root.delivery.mixPool : NaN) }
-                            Tile { label: "Uptime"; value: root.fmt(root.delivery ? root.delivery.uptime : NaN, "s") }
+                        LogosButton {
+                            visible: root.stackState === "stopped"
+                            text: "Start"
+                            onClicked: root.call(root.backend.restart())
                         }
+                    }
 
-                        Text {
-                            visible: root.stackState === "running"
-                            text: "Modules reporting"
-                            color: "#e6edf3"
-                            font.pixelSize: 16
-                            font.bold: true
-                        }
+                    LogosNotice {
+                        Layout.fillWidth: true
+                        visible: root.stackState === "error"
+                        severity: LogosNotice.Error
+                        title: "Metrics stack failed"
+                        message: root.statusText
+                        actions: [
+                            LogosButton {
+                                text: "Retry"
+                                compact: true
+                                onClicked: root.call(root.backend.restart())
+                            }
+                        ]
+                    }
+
+                    LogosNotice {
+                        Layout.fillWidth: true
+                        visible: root.dashboardUrl !== ""
+                        severity: LogosNotice.Success
+                        title: "Grafana dashboards are ready"
+                        message: "Anonymous read access; sign in as admin / admin to edit."
+                        actions: [
+                            LogosButton {
+                                text: "Open Grafana"
+                                variant: LogosButton.Variant.Primary
+                                compact: true
+                                onClicked: root.openGrafana()
+                            }
+                        ]
+                    }
+
+                    LogosCopyableText {
+                        Layout.fillWidth: true
+                        visible: root.dashboardUrl !== ""
+                        text: root.dashboardUrl
+                        textColor: Theme.palette.info
+                    }
+
+                    LogosText {
+                        visible: root.stackState === "running"
+                        text: root.delivery && root.delivery.version
+                            ? "Logos Delivery  ·  " + root.delivery.version
+                            : "Logos Delivery"
+                        font.pixelSize: Theme.typography.panelTitleText
+                        font.weight: Theme.typography.weightBold
+                    }
+
+                    LogosText {
+                        visible: root.stackState === "running" && !root.delivery
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: "No Delivery node is reporting yet. Start one (e.g. in the Delivery Demo) and its metrics appear here within a few seconds."
+                        color: Theme.palette.textSecondary
+                    }
+
+                    GridLayout {
+                        visible: root.stackState === "running" && root.delivery !== null
+                        Layout.fillWidth: true
+                        columns: Math.max(2, Math.min(5, Math.floor(scroll.availableWidth
+                            / (150 + Theme.spacing.medium))))
+                        columnSpacing: Theme.spacing.medium
+                        rowSpacing: Theme.spacing.medium
 
                         Repeater {
-                            model: root.stackState === "running" ? (root.summary.modules || []) : []
-                            RowLayout {
+                            model: [
+                                { label: "Connected peers", key: "peers" },
+                                { label: "Relay peers", key: "relayPeers" },
+                                { label: "Messages / min", key: "messagesPerMin" },
+                                { label: "Relay in", key: "relayInBps", unit: "bps" },
+                                { label: "Relay out", key: "relayOutBps", unit: "bps" },
+                                { label: "Peer store", key: "peerStore" },
+                                { label: "Kademlia peers", key: "kadPeers" },
+                                { label: "Mix pool", key: "mixPool" },
+                                { label: "Uptime", key: "uptime", unit: "s" }
+                            ]
+                            LogosStatCard {
                                 Layout.fillWidth: true
-                                Text { text: modelData.name; color: "#e6edf3"; font.pixelSize: 13; Layout.fillWidth: true }
-                                Text { text: modelData.series + " series"; color: "#8b949e"; font.pixelSize: 13 }
+                                Layout.preferredWidth: 1
+                                label: modelData.label
+                                value: root.fmt(root.delivery ? root.delivery[modelData.key] : NaN, modelData.unit)
                             }
                         }
                     }
 
-                    Item { Layout.preferredHeight: 8 }
+                    LogosText {
+                        visible: root.stackState === "running"
+                        text: "Modules reporting"
+                        font.pixelSize: Theme.typography.panelTitleText
+                        font.weight: Theme.typography.weightBold
+                    }
+
+                    Repeater {
+                        model: root.stackState === "running" ? (root.summary.modules || []) : []
+                        RowLayout {
+                            Layout.fillWidth: true
+                            LogosText { text: modelData.name; Layout.fillWidth: true }
+                            LogosText { text: modelData.series + " series"; color: Theme.palette.textSecondary }
+                        }
+                    }
                 }
             }
         }
 
-        Rectangle {
+        RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 26
-            color: "#161b22"
+            Layout.leftMargin: Theme.spacing.small
+            Layout.rightMargin: Theme.spacing.small
+            spacing: Theme.spacing.large
 
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 16
-                anchors.rightMargin: 16
-                spacing: 18
-
-                Text {
-                    text: root.ready && root.backend ? root.backend.versions : ""
-                    color: "#8b949e"
-                    font.pixelSize: 11
-                }
-                Text {
-                    text: root.ready && root.backend && root.backend.prometheusUrl !== ""
-                        ? "Prometheus " + root.backend.prometheusUrl : ""
-                    color: "#8b949e"
-                    font.pixelSize: 11
-                }
-                Text {
-                    text: root.ready && root.backend && root.backend.metricsUrl !== ""
-                        ? "OpenMetrics " + root.backend.metricsUrl : ""
-                    color: "#8b949e"
-                    font.pixelSize: 11
-                }
-                Item { Layout.fillWidth: true }
-                Text {
-                    text: root.ready && root.backend ? root.backend.dataDir : ""
-                    color: "#8b949e"
-                    font.pixelSize: 11
-                    elide: Text.ElideMiddle
-                    Layout.maximumWidth: 360
-                }
+            LogosText {
+                text: root.ready && root.backend ? root.backend.versions : ""
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+            }
+            LogosText {
+                text: root.ready && root.backend && root.backend.prometheusUrl !== ""
+                    ? "Prometheus " + root.backend.prometheusUrl : ""
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+            }
+            LogosText {
+                text: root.ready && root.backend && root.backend.metricsUrl !== ""
+                    ? "OpenMetrics " + root.backend.metricsUrl : ""
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+            }
+            Item { Layout.fillWidth: true }
+            LogosText {
+                text: root.ready && root.backend ? root.backend.dataDir : ""
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+                elide: Text.ElideMiddle
+                Layout.maximumWidth: 360
             }
         }
     }

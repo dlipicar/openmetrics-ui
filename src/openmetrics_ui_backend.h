@@ -41,6 +41,7 @@ public:
     bool restart() override;
     bool stop() override;
     bool rescan() override;
+    bool openDashboard(QString uid) override;
 
 protected:
     void onContextReady() override;

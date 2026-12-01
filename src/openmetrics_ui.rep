@@ -13,4 +13,5 @@ class OpenmetricsUi
     SLOT(bool restart())
     SLOT(bool stop())
     SLOT(bool rescan())
+    SLOT(bool openDashboard(QString uid))
 }
