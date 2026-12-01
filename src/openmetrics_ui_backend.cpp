@@ -19,6 +19,7 @@
 #include <QUrl>
 #include <QUrlQuery>
 
+#include <algorithm>
 #include <memory>
 #include <utility>
 
@@ -100,15 +101,19 @@ bool writeFile(const QString& file, const QByteArray& content)
     return f.write(content) == content.size();
 }
 
-QString findBinary(const QString& root, const QString& name)
+QStringList findBinaries(const QString& root, const QString& name)
 {
+    QStringList found;
     QDirIterator it(root, {exe(name)}, QDir::Files | QDir::Executable, QDirIterator::Subdirectories);
     while (it.hasNext()) {
         const QString candidate = it.next();
         if (QFileInfo(candidate).fileName() == exe(name))
-            return candidate;
+            found << candidate;
     }
-    return {};
+    std::stable_sort(found.begin(), found.end(), [](const QString& a, const QString& b) {
+        return a.contains(QLatin1String("/bin/")) && !b.contains(QLatin1String("/bin/"));
+    });
+    return found;
 }
 
 QString grafanaHomeFor(const QString& binary)
@@ -466,7 +471,7 @@ bool OpenmetricsUiBackend::locateTool(Tool& tool) const
         candidates << fromEnv;
     const QString downloaded = path(QStringLiteral("bin/%1-%2").arg(tool.name, tool.version));
     if (QFileInfo::exists(downloaded))
-        candidates << findBinary(downloaded, tool.name);
+        candidates << findBinaries(downloaded, tool.name);
     candidates << QStandardPaths::findExecutable(tool.name);
 
     for (const QString& binary : candidates) {
