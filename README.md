@@ -121,11 +121,11 @@ in Basecamp with the Delivery demo:
 
 ```bash
 nix build .#install -o result-install
-nix build github:logos-co/openmetrics-module#lgx -o openmetrics-lgx
+nix build github:logos-co/openmetrics-module#lgx -o openmetrics-lgx-dev
 QT_QUICK_BACKEND=software QT_XCB_GL_INTEGRATION=none \
   nix run github:logos-co/logos-basecamp#dev -- \
     --module ./result-install \
-    --dep-package openmetrics=./openmetrics-lgx \
+    --dep-package openmetrics=./openmetrics-lgx-dev \
     --app delivery_demo=github:logos-co/logos-delivery-demo
 ```
 
@@ -142,8 +142,8 @@ catalog but not in the release catalog. Install it first (from that catalog,
 or from a local package), then this module:
 
 ```bash
-nix build github:logos-co/openmetrics-module#lgx-portable -o openmetrics-lgx
-nix build .#lgx-portable -o openmetrics-ui-lgx
+nix build github:logos-co/openmetrics-module#lgx-portable -o openmetrics-lgx-portable
+nix build .#lgx-portable -o openmetrics-ui-lgx-portable
 ```
 
 Use `#lgx` instead of `#lgx-portable` for a Basecamp built from source
