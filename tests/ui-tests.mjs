@@ -12,7 +12,7 @@ test("openmetrics_ui: loads the view", async (app) => {
 
 test("openmetrics_ui: backend starts the stack", async (app) => {
   await app.waitFor(
-    async () => { await app.expectTexts(["OpenMetrics http://127.0.0.1:9464/metrics"]); },
+    async () => { await app.expectTexts(["http://127.0.0.1:9464/metrics"]); },
     { timeout: 30000, interval: 500, description: "backend to pick ports and start openmetrics" }
   );
 });

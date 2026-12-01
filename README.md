@@ -32,7 +32,7 @@ When the tab opens, the backend:
    to `127.0.0.1`. They stop with the tab (and with the host process on Linux).
 4. Shows a native summary of the Delivery node (peers, relay peers, messages,
    relay traffic, peer store, Kademlia, Mix pool, uptime) and the modules
-   reporting, queried from Prometheus every 5 s, plus **Open Grafana** for the
+   reporting, queried from Prometheus every 5 s, plus **Open in browser** for the
    full dashboards.
 
 Grafana is embedded in the tab only in `logos-standalone-app`. Basecamp
@@ -108,7 +108,7 @@ logs/                openmetrics_ui.log (discovery), prometheus.log, grafana.log
 | Prometheus | 9465 | `http://127.0.0.1:9465` |
 | Grafana | 9466 | `http://127.0.0.1:9466` |
 
-A busy port is skipped for the next free one; the footer of the tab shows the
+A busy port is skipped for the next free one; the **Services** card in the tab shows the
 URLs in use.
 
 ## Build and run
