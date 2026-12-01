@@ -7,7 +7,11 @@
   };
 
   inputs = {
-    logos-module-builder.url = "github:logos-co/logos-module-builder/0.3.3";
+    logos-design-system.url = "github:logos-co/logos-design-system";
+    logos-module-builder = {
+      url = "github:logos-co/logos-module-builder/0.3.3";
+      inputs.logos-design-system.follows = "logos-design-system";
+    };
     openmetrics = {
       url = "github:logos-co/openmetrics-module";
       inputs.logos-module-builder.follows = "logos-module-builder";

@@ -580,18 +580,17 @@
         "nix-bundle-dir": "nix-bundle-dir",
         "nix-bundle-macos-app": "nix-bundle-macos-app",
         "nixpkgs": [
-          "logos-module-builder",
           "logos-design-system",
           "logos-nix",
           "nixpkgs"
         ]
       },
       "locked": {
-        "lastModified": 1790070347,
-        "narHash": "sha256-58ZfV4SeZaFenjgzlDoBVy4aH3qcMFAgcUkIKUKs2W0=",
+        "lastModified": 1795806041,
+        "narHash": "sha256-l8xVKL1ULi6Cfndcf0rxvUNL+R/KHZHxtWOmbEbTgTw=",
         "owner": "logos-co",
         "repo": "logos-design-system",
-        "rev": "88330d04968954be956311b0be429048a41da2ea",
+        "rev": "b632215a4d0574bbe98ce901d423709daf1de404",
         "type": "github"
       },
       "original": {
@@ -1785,7 +1784,9 @@
     "logos-module-builder": {
       "inputs": {
         "logos-cpp-sdk": "logos-cpp-sdk",
-        "logos-design-system": "logos-design-system",
+        "logos-design-system": [
+          "logos-design-system"
+        ],
         "logos-module": "logos-module",
         "logos-nix": "logos-nix_3",
         "logos-plugin-core": "logos-plugin-core",
@@ -6148,17 +6149,14 @@
     "nix-bundle-appimage": {
       "inputs": {
         "logos-nix": [
-          "logos-module-builder",
           "logos-design-system",
           "logos-nix"
         ],
         "nix-bundle-dir": [
-          "logos-module-builder",
           "logos-design-system",
           "nix-bundle-dir"
         ],
         "nixpkgs": [
-          "logos-module-builder",
           "logos-design-system",
           "nixpkgs"
         ]
@@ -6385,12 +6383,10 @@
     "nix-bundle-dir": {
       "inputs": {
         "logos-nix": [
-          "logos-module-builder",
           "logos-design-system",
           "logos-nix"
         ],
         "nixpkgs": [
-          "logos-module-builder",
           "logos-design-system",
           "nixpkgs"
         ]
@@ -6976,17 +6972,14 @@
     "nix-bundle-macos-app": {
       "inputs": {
         "logos-nix": [
-          "logos-module-builder",
           "logos-design-system",
           "logos-nix"
         ],
         "nix-bundle-dir": [
-          "logos-module-builder",
           "logos-design-system",
           "nix-bundle-dir"
         ],
         "nixpkgs": [
-          "logos-module-builder",
           "logos-design-system",
           "nixpkgs"
         ]
@@ -9621,6 +9614,7 @@
     },
     "root": {
       "inputs": {
+        "logos-design-system": "logos-design-system",
         "logos-module-builder": "logos-module-builder",
         "openmetrics": "openmetrics"
       }

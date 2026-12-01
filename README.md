@@ -42,8 +42,10 @@ until it does, the tab shows the native summary and opens Grafana in the
 browser. The backend launches the browser: Basecamp's plugin sandbox blocks
 `http:` URLs from QML, including `Qt.openUrlExternally`.
 
-The view is built on the Logos design system (`Logos.Theme`, `Logos.Controls`)
-provided by the host.
+The view is built on the Logos design system (`Logos.Theme`, `Logos.Controls`,
+`Logos.Layouts`) provided by the host, so it needs a host that bundles
+`Logos.Layouts`: Basecamp 0.4.0 or later. The standalone preview pins the same
+design system through the `logos-design-system` flake input.
 
 ![Metrics tab in Basecamp](docs/basecamp.png)
 

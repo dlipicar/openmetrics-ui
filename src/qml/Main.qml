@@ -4,6 +4,7 @@ import QtQuick.Layouts
 
 import Logos.Theme
 import Logos.Controls
+import Logos.Layouts
 
 Rectangle {
     id: root
@@ -19,13 +20,34 @@ Rectangle {
     readonly property var summary: parse(ready && backend ? backend.summary : "", {})
     readonly property var delivery: summary.delivery || null
 
-    property string dashboard: "logos-delivery"
+    readonly property bool running: stackState === "running"
+    readonly property bool failed: stackState === "error"
+    readonly property bool halted: failed || stackState === "stopped"
+
+    readonly property var dashboards: [
+        { title: "Logos Delivery", uid: "logos-delivery" },
+        { title: "Logos Modules", uid: "logos-modules" }
+    ]
+    property string dashboard: dashboards[0].uid
     readonly property string dashboardUrl: grafanaUrl === "" ? ""
         : grafanaUrl + "/d/" + dashboard + "?orgId=1&refresh=10s"
 
     // Basecamp crashes when QtWebView is initialised after its QApplication.
     readonly property bool canEmbed: Qt.application.name === "LogosStandalone"
     property var webView: null
+
+    component SectionTitle: LogosText {
+        Layout.fillWidth: true
+        font.pixelSize: Theme.typography.subtitleText
+        font.weight: Theme.typography.weightBold
+        wrapMode: Text.Wrap
+    }
+
+    component Footnote: LogosText {
+        visible: text !== ""
+        color: Theme.palette.textSecondary
+        font.pixelSize: Theme.typography.secondaryText
+    }
 
     Connections {
         target: logos
@@ -47,14 +69,18 @@ Rectangle {
         logos.watch(reply, function () {}, function (e) { console.warn("openmetrics_ui:", e) })
     }
 
-    function openGrafana() {
-        call(backend.openDashboard(dashboard))
+    function openGrafana(uid) {
+        call(backend.openDashboard(uid))
+    }
+
+    function restart() {
+        call(backend.restart())
     }
 
     function updateWebView() {
         if (!canEmbed)
             return
-        const show = stackState === "running" && dashboardUrl !== ""
+        const show = running && dashboardUrl !== ""
         if (show && !webView) {
             try {
                 webView = Qt.createQmlObject("import QtQuick; import QtWebView; WebView { anchors.fill: parent }", webHost)
@@ -77,6 +103,11 @@ Rectangle {
              : Theme.palette.warning
     }
 
+    function seriesOf(name) {
+        const module = (summary.modules || []).find(function (m) { return m.name === name })
+        return module ? module.series + " series" : ""
+    }
+
     function fmt(v, unit) {
         if (v === undefined || v === null || isNaN(v))
             return "–"
@@ -95,80 +126,73 @@ Rectangle {
         return Number.isInteger(v) ? v.toString() : v.toFixed(1)
     }
 
+    LogosMenu {
+        id: barMenu
+        Repeater {
+            model: root.dashboards
+            LogosMenuItem {
+                text: "Open " + modelData.title + " in browser"
+                enabled: root.grafanaUrl !== ""
+                onTriggered: root.openGrafana(modelData.uid)
+            }
+        }
+        LogosMenuItem {
+            text: "Restart"
+            enabled: root.ready
+            onTriggered: root.restart()
+        }
+    }
+
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Theme.spacing.small
-        spacing: Theme.spacing.small
+        spacing: 0
 
-        Rectangle {
+        LogosPageBar {
+            id: bar
             Layout.fillWidth: true
-            Layout.preferredHeight: header.implicitHeight + Theme.spacing.medium * 2
-            color: Theme.palette.backgroundSecondary
-            radius: Theme.spacing.radiusMedium
-            border.width: 1
-            border.color: Theme.palette.borderHairline
-
-            RowLayout {
-                id: header
-                anchors.fill: parent
-                anchors.margins: Theme.spacing.medium
-                spacing: Theme.spacing.medium
-
-                LogosText {
-                    text: "Metrics"
-                    font.pixelSize: Theme.typography.panelTitleText
-                    font.weight: Theme.typography.weightBold
-                }
-
-                LogosBadge {
-                    text: root.stackState.toUpperCase()
-                    color: root.stateColor(root.stackState)
-                }
-
-                Flow {
-                    Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignVCenter
+            title: "Metrics"
+            menu: barActions.folded ? barMenu : null
+            actions: [
+                RowLayout {
+                    id: barActions
+                    readonly property bool folded: bar.availableWidth < bar.titleItem.implicitWidth
+                        + stateBadge.implicitWidth + picker.implicitWidth
+                        + openButton.implicitWidth + restartButton.implicitWidth
+                        + 4 * spacing
                     spacing: Theme.spacing.small
-                    clip: true
-                    Repeater {
-                        model: root.scraped
-                        LogosBadge {
-                            text: modelData.name
-                            color: Theme.palette.info
-                        }
-                    }
-                    LogosText {
-                        visible: root.scraped.length === 0 && root.ready
-                        text: "no modules exporting metrics yet"
-                        color: Theme.palette.textSecondary
-                        font.pixelSize: Theme.typography.secondaryText
-                    }
-                }
 
-                LogosComboBox {
-                    Layout.preferredWidth: 180
-                    textRole: "title"
-                    valueRole: "uid"
-                    model: [
-                        { title: "Logos Delivery", uid: "logos-delivery" },
-                        { title: "Logos Modules", uid: "logos-modules" }
-                    ]
-                    onActivated: root.dashboard = currentValue
+                    LogosBadge {
+                        id: stateBadge
+                        text: root.stackState
+                        color: root.stateColor(root.stackState)
+                    }
+                    LogosComboBox {
+                        id: picker
+                        visible: !barActions.folded
+                        implicitWidth: 180
+                        textRole: "title"
+                        valueRole: "uid"
+                        model: root.dashboards
+                        onActivated: root.dashboard = currentValue
+                    }
+                    LogosButton {
+                        id: openButton
+                        visible: !barActions.folded
+                        text: "Open in browser"
+                        compact: true
+                        enabled: root.dashboardUrl !== ""
+                        onClicked: root.openGrafana(root.dashboard)
+                    }
+                    LogosButton {
+                        id: restartButton
+                        visible: !barActions.folded
+                        text: "Restart"
+                        compact: true
+                        enabled: root.ready
+                        onClicked: root.restart()
+                    }
                 }
-
-                LogosButton {
-                    text: "Open in browser"
-                    compact: true
-                    enabled: root.dashboardUrl !== ""
-                    onClicked: root.openGrafana()
-                }
-                LogosButton {
-                    text: "Restart"
-                    compact: true
-                    enabled: root.ready
-                    onClicked: root.call(root.backend.restart())
-                }
-            }
+            ]
         }
 
         Item {
@@ -180,57 +204,41 @@ Rectangle {
                 anchors.fill: parent
             }
 
+            LogosStateView {
+                anchors.fill: parent
+                visible: !root.running && !root.halted
+                kind: LogosStateView.Loading
+                title: root.statusText
+            }
+
+            LogosStateView {
+                anchors.fill: parent
+                visible: root.halted
+                kind: root.failed ? LogosStateView.Error : LogosStateView.Empty
+                title: root.failed ? "Metrics stack failed" : "Metrics stack stopped"
+                message: root.failed ? root.statusText : "Prometheus and Grafana are not running."
+                rightActions: [
+                    LogosButton {
+                        text: root.failed ? "Try again" : "Start"
+                        variant: LogosButton.Variant.Primary
+                        onClicked: root.restart()
+                    }
+                ]
+            }
+
             LogosScrollView {
                 id: scroll
                 anchors.fill: parent
-                visible: !root.webView || !root.webView.visible
+                anchors.margins: Theme.pageMargin(root.width)
+                visible: root.running && !(root.webView && root.webView.visible)
                 contentWidth: availableWidth
 
                 ColumnLayout {
                     width: scroll.availableWidth
-                    spacing: Theme.spacing.large
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.topMargin: Theme.spacing.small
-                        spacing: Theme.spacing.medium
-                        visible: root.stackState !== "running" && root.stackState !== "error"
-                        LogosSpinner {
-                            running: visible
-                            visible: root.stackState !== "stopped"
-                            Layout.preferredWidth: 32
-                            Layout.preferredHeight: 32
-                        }
-                        LogosText {
-                            Layout.fillWidth: true
-                            wrapMode: Text.WordWrap
-                            text: root.statusText
-                        }
-                        LogosButton {
-                            visible: root.stackState === "stopped"
-                            text: "Start"
-                            onClicked: root.call(root.backend.restart())
-                        }
-                    }
+                    spacing: Theme.spacing.xlarge
 
                     LogosNotice {
                         Layout.fillWidth: true
-                        visible: root.stackState === "error"
-                        severity: LogosNotice.Error
-                        title: "Metrics stack failed"
-                        message: root.statusText
-                        actions: [
-                            LogosButton {
-                                text: "Retry"
-                                compact: true
-                                onClicked: root.call(root.backend.restart())
-                            }
-                        ]
-                    }
-
-                    LogosNotice {
-                        Layout.fillWidth: true
-                        visible: root.dashboardUrl !== ""
                         severity: LogosNotice.Success
                         title: "Grafana dashboards are ready"
                         message: "Anonymous read access; sign in as admin / admin to edit."
@@ -239,42 +247,34 @@ Rectangle {
                                 text: "Open Grafana"
                                 variant: LogosButton.Variant.Primary
                                 compact: true
-                                onClicked: root.openGrafana()
+                                onClicked: root.openGrafana(root.dashboard)
                             }
                         ]
                     }
 
                     LogosCopyableText {
                         Layout.fillWidth: true
-                        visible: root.dashboardUrl !== ""
                         text: root.dashboardUrl
                         textColor: Theme.palette.info
                     }
 
-                    LogosText {
-                        visible: root.stackState === "running"
+                    SectionTitle {
                         text: root.delivery && root.delivery.version
                             ? "Logos Delivery  ·  " + root.delivery.version
                             : "Logos Delivery"
-                        font.pixelSize: Theme.typography.panelTitleText
-                        font.weight: Theme.typography.weightBold
                     }
 
                     LogosText {
-                        visible: root.stackState === "running" && !root.delivery
+                        visible: !root.delivery
                         Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
+                        wrapMode: Text.Wrap
                         text: "No Delivery node is reporting yet. Start one (e.g. in the Delivery Demo) and its metrics appear here within a few seconds."
                         color: Theme.palette.textSecondary
                     }
 
-                    GridLayout {
-                        visible: root.stackState === "running" && root.delivery !== null
+                    LogosCardGrid {
+                        visible: root.delivery !== null
                         Layout.fillWidth: true
-                        columns: Math.max(2, Math.min(5, Math.floor(scroll.availableWidth
-                            / (150 + Theme.spacing.medium))))
-                        columnSpacing: Theme.spacing.medium
-                        rowSpacing: Theme.spacing.medium
 
                         Repeater {
                             model: [
@@ -289,63 +289,65 @@ Rectangle {
                                 { label: "Uptime", key: "uptime", unit: "s" }
                             ]
                             LogosStatCard {
-                                Layout.fillWidth: true
-                                Layout.preferredWidth: 1
                                 label: modelData.label
                                 value: root.fmt(root.delivery ? root.delivery[modelData.key] : NaN, modelData.unit)
                             }
                         }
                     }
 
-                    LogosText {
-                        visible: root.stackState === "running"
+                    SectionTitle {
                         text: "Modules reporting"
-                        font.pixelSize: Theme.typography.panelTitleText
-                        font.weight: Theme.typography.weightBold
                     }
 
-                    Repeater {
-                        model: root.stackState === "running" ? (root.summary.modules || []) : []
-                        RowLayout {
-                            Layout.fillWidth: true
-                            LogosText { text: modelData.name; Layout.fillWidth: true }
-                            LogosText { text: modelData.series + " series"; color: Theme.palette.textSecondary }
+                    LogosText {
+                        visible: root.scraped.length === 0
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: "No modules are exporting metrics yet."
+                        color: Theme.palette.textSecondary
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+
+                        Repeater {
+                            model: root.scraped
+                            LogosListRow {
+                                Layout.fillWidth: true
+                                interactive: false
+                                title: modelData.name
+                                value: root.seriesOf(modelData.name)
+                            }
                         }
                     }
                 }
             }
         }
 
-        RowLayout {
+        Flow {
             Layout.fillWidth: true
-            Layout.leftMargin: Theme.spacing.small
-            Layout.rightMargin: Theme.spacing.small
+            Layout.leftMargin: Theme.pageMargin(root.width)
+            Layout.rightMargin: Theme.pageMargin(root.width)
+            Layout.topMargin: Theme.spacing.small
+            Layout.bottomMargin: Theme.spacing.small
             spacing: Theme.spacing.large
 
-            LogosText {
+            Footnote {
                 text: root.ready && root.backend ? root.backend.versions : ""
-                color: Theme.palette.textSecondary
-                font.pixelSize: Theme.typography.secondaryText
             }
-            LogosText {
+            Footnote {
                 text: root.ready && root.backend && root.backend.prometheusUrl !== ""
                     ? "Prometheus " + root.backend.prometheusUrl : ""
-                color: Theme.palette.textSecondary
-                font.pixelSize: Theme.typography.secondaryText
             }
-            LogosText {
+            Footnote {
                 text: root.ready && root.backend && root.backend.metricsUrl !== ""
                     ? "OpenMetrics " + root.backend.metricsUrl : ""
-                color: Theme.palette.textSecondary
-                font.pixelSize: Theme.typography.secondaryText
             }
-            Item { Layout.fillWidth: true }
-            LogosText {
+            Footnote {
+                width: Math.min(implicitWidth, parent.width)
                 text: root.ready && root.backend ? root.backend.dataDir : ""
-                color: Theme.palette.textSecondary
-                font.pixelSize: Theme.typography.secondaryText
                 elide: Text.ElideMiddle
-                Layout.maximumWidth: 360
             }
         }
     }
