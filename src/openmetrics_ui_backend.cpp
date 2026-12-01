@@ -10,6 +10,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
+#include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProcessEnvironment>
@@ -116,6 +117,13 @@ QStringList findBinaries(const QString& root, const QString& name)
     return found;
 }
 
+QNetworkRequest localRequest(const QUrl& url)
+{
+    QNetworkRequest request(url);
+    request.setTransferTimeout(3000);
+    return request;
+}
+
 QString grafanaHomeFor(const QString& binary)
 {
     const QDir binDir = QFileInfo(binary).absoluteDir();
@@ -143,6 +151,8 @@ OpenmetricsUiBackend::OpenmetricsUiBackend()
 
     m_discoveryTimer.setInterval(kDiscoveryIntervalMs);
     QObject::connect(&m_discoveryTimer, &QTimer::timeout, this, [this] { discover(); });
+    m_net = new QNetworkAccessManager(this);
+    m_net->setProxy(QNetworkProxy::NoProxy);
     m_summaryTimer.setInterval(kDiscoveryIntervalMs);
     QObject::connect(&m_summaryTimer, &QTimer::timeout, this, [this] { refreshSummary(); });
 }
@@ -154,7 +164,6 @@ OpenmetricsUiBackend::~OpenmetricsUiBackend()
 
 void OpenmetricsUiBackend::onContextReady()
 {
-    m_net = new QNetworkAccessManager(this);
     QTimer::singleShot(0, this, [this] { startStack(); });
 }
 
@@ -748,7 +757,7 @@ QProcess* OpenmetricsUiBackend::launch(const QString& name, const QString& progr
 void OpenmetricsUiBackend::waitHealthy(const QString& url, int attemptsLeft, std::function<void()> onReady)
 {
     const int gen = m_generation;
-    QNetworkReply* reply = m_net->get(QNetworkRequest(QUrl(url)));
+    QNetworkReply* reply = m_net->get(localRequest(QUrl(url)));
     QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, url, attemptsLeft, gen, onReady] {
         reply->deleteLater();
         if (gen != m_generation)
@@ -757,8 +766,10 @@ void OpenmetricsUiBackend::waitHealthy(const QString& url, int attemptsLeft, std
             onReady();
             return;
         }
+        if (attemptsLeft % 20 == 0)
+            note(QStringLiteral("waiting for %1: %2").arg(url, reply->errorString()));
         if (attemptsLeft <= 0) {
-            fail(QStringLiteral("Timed out waiting for %1").arg(url));
+            fail(QStringLiteral("Timed out waiting for %1: %2").arg(url, reply->errorString()));
             return;
         }
         QTimer::singleShot(500, this, [this, url, attemptsLeft, onReady] {
@@ -773,7 +784,7 @@ void OpenmetricsUiBackend::query(const QString& promql, std::function<void(const
     QUrlQuery q;
     q.addQueryItem(QStringLiteral("query"), promql);
     url.setQuery(q);
-    QNetworkReply* reply = m_net->get(QNetworkRequest(url));
+    QNetworkReply* reply = m_net->get(localRequest(url));
     QObject::connect(reply, &QNetworkReply::finished, this, [reply, done] {
         reply->deleteLater();
         const QJsonObject body = QJsonDocument::fromJson(reply->readAll()).object();
