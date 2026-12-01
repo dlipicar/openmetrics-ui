@@ -39,7 +39,11 @@ Grafana is embedded in the tab only in `logos-standalone-app`. Basecamp
 segfaults as soon as a view loads `QtWebView`, because Qt WebEngine has to be
 initialised before the `QApplication` is created and Basecamp does not do that;
 until it does, the tab shows the native summary and opens Grafana in the
-browser.
+browser. The backend launches the browser: Basecamp's plugin sandbox blocks
+`http:` URLs from QML, including `Qt.openUrlExternally`.
+
+The view is built on the Logos design system (`Logos.Theme`, `Logos.Controls`)
+provided by the host.
 
 ![Metrics tab in Basecamp](docs/basecamp.png)
 
@@ -166,7 +170,8 @@ The view talks to its backend through [`src/openmetrics_ui.rep`](src/openmetrics
 |------|--------|
 | `restart()` | Stop and start the whole stack |
 | `stop()` | Stop Prometheus, Grafana and openmetrics |
-| `rescan()` | Re-introspect every module now |
+| `rescan()` | Probe every module again now |
+| `openDashboard(uid)` | Open a Grafana dashboard in the system browser (`open` / `xdg-open` / `rundll32`) |
 
 ## Making a module show up
 
