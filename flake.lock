@@ -9573,15 +9573,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1795434513,
-        "narHash": "sha256-CrSPfvKRBHQpSZwNMwjQhsFEDfG/m6aoM45P1ourvEk=",
+        "lastModified": 1790957833,
+        "narHash": "sha256-UZt94LAq63TjnojK6VGvagznirXS/7gNGVAB0SUeguM=",
         "owner": "logos-co",
         "repo": "openmetrics-module",
-        "rev": "46fb242d1cafaeddca8caaa9f44ba9daff6b963b",
+        "rev": "802012aabbc63e24755251e0b1419769dda68715",
         "type": "github"
       },
       "original": {
         "owner": "logos-co",
+        "ref": "v0.1.2",
         "repo": "openmetrics-module",
         "type": "github"
       }

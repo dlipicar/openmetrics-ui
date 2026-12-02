@@ -13,7 +13,7 @@
       inputs.logos-design-system.follows = "logos-design-system";
     };
     openmetrics = {
-      url = "github:logos-co/openmetrics-module";
+      url = "github:logos-co/openmetrics-module/v0.1.2";
       inputs.logos-module-builder.follows = "logos-module-builder";
     };
   };
