@@ -255,8 +255,8 @@ Rectangle {
                     ColumnLayout {
                         id: page
                         y: root.margin
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: Math.min(parent.width - 2 * root.margin, Theme.layouts.cardGrid.maximumWidth)
+                        x: root.margin
+                        width: parent.width - 2 * root.margin
                         spacing: Theme.spacing.xlarge
 
                         LogosStageLane {
@@ -322,6 +322,7 @@ Rectangle {
                             LogosCardGrid {
                                 Layout.fillWidth: true
                                 maximumColumns: 6
+                                maximumWidth: width
 
                                 Repeater {
                                     model: [
