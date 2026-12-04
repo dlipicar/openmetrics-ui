@@ -7,6 +7,7 @@
   "category": "monitoring",
   "description": "Prometheus + Grafana for Logos modules: scrapes every loaded module through openmetrics and shows Grafana dashboards, with a Logos Delivery dashboard out of the box.",
   "main": "openmetrics_ui_plugin",
+  "backend": "module",
   "icon": "src/icons/icon.png",
   "view": "qml/Main.qml",
   "dependencies": ["openmetrics"],

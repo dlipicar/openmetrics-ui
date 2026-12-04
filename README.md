@@ -13,7 +13,8 @@ dashboard out of the box.
         └── configured by this module's backend
 ```
 
-When the tab opens, the backend:
+When the tab opens, Basecamp starts its backend, the core module
+`openmetrics_ui_backend` (`"backend": "module"` in `metadata.json`), which:
 
 1. Lists every module in `ready` state through `modules_state` and probes each
    one for a metrics convention by calling it — `collectOpenMetricsText()`
@@ -35,17 +36,14 @@ When the tab opens, the backend:
    reporting, queried from Prometheus every 5 s, plus **Open in browser** for the
    full dashboards.
 
-Grafana is embedded in the tab only in `logos-standalone-app`. Basecamp
-segfaults as soon as a view loads `QtWebView`, because Qt WebEngine has to be
-initialised before the `QApplication` is created and Basecamp does not do that;
-until it does, the tab shows the native summary and opens Grafana in the
-browser. The backend launches the browser: Basecamp's plugin sandbox blocks
-`http:` URLs from QML, including `Qt.openUrlExternally`.
+The tab does not embed Grafana: the view has no web view and opens no network
+path of its own. It shows the native summary and opens Grafana in the browser.
+The backend launches the browser: Basecamp's plugin sandbox blocks `http:` URLs
+from QML, including `Qt.openUrlExternally`.
 
 The view is built on the Logos design system (`Logos.Theme`, `Logos.Controls`,
 `Logos.Layouts`) provided by the host, so it needs a host that bundles
-`Logos.Layouts`: Basecamp 0.4.0 or later. The standalone preview pins the same
-design system through the `logos-design-system` flake input.
+`Logos.Layouts` and runs app backends as core modules: Basecamp 0.4.0 or later.
 
 ![Metrics tab in Basecamp](docs/basecamp.png)
 
@@ -100,6 +98,11 @@ grafana/             grafana.ini, provisioning/, dashboards/, data/
 logs/                openmetrics_ui.log (discovery), prometheus.log, grafana.log
 ```
 
+It is the same folder the backend used when it ran in `ui-host`, so an earlier
+download and the Prometheus history stay. If it cannot be created, the backend
+uses its own module data folder (`module_data/openmetrics_ui_backend/` in the
+Basecamp profile).
+
 ## Ports
 
 | Service | Preferred port | URL |
@@ -118,21 +121,20 @@ nix build            # the plugin
 nix build .#lgx      # a .lgx package for Basecamp
 nix build .#install  # an install root for Basecamp's --module
 
-# Standalone preview (no other modules loaded, so no Delivery data):
+# In Basecamp's standalone mode, with openmetrics installed beside it
+# (Basecamp master, or LOGOS_BASECAMP=github:logos-co/logos-basecamp/<rev>;
+# no other modules loaded, so no Delivery data):
 QT_QUICK_BACKEND=software QT_XCB_GL_INTEGRATION=none nix run .
+
+nix run .#ui-tests   # tests/*.mjs against that Basecamp
 ```
 
 To see Delivery metrics, run it next to an app that starts a Delivery node, e.g.
-in Basecamp with the Delivery demo:
+the Delivery demo:
 
 ```bash
-nix build .#install -o result-install
-nix build github:logos-co/openmetrics-module#lgx -o openmetrics-lgx-dev
 QT_QUICK_BACKEND=software QT_XCB_GL_INTEGRATION=none \
-  nix run github:logos-co/logos-basecamp#dev -- \
-    --module ./result-install \
-    --dep-package openmetrics=./openmetrics-lgx-dev \
-    --app delivery_demo=github:logos-co/logos-delivery-demo
+  nix run . -- --app delivery_demo=github:logos-co/logos-delivery-demo
 ```
 
 Create a node in the **Delivery Demo** tab, then open **Metrics**.

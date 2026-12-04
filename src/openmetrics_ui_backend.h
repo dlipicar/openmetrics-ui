@@ -11,7 +11,7 @@
 #include <functional>
 
 #include "rep_openmetrics_ui_source.h"
-#include "logos_ui_plugin_context.h"
+#include "logos_module_context.h"
 
 class QNetworkAccessManager;
 
@@ -32,7 +32,7 @@ class QNetworkAccessManager;
  * `starting`, `downloading`, `running`, `stopped`, `error`.
  */
 class OpenmetricsUiBackend : public OpenmetricsUiSimpleSource,
-                             public LogosUiPluginContext
+                             public LogosModuleContext
 {
 public:
     OpenmetricsUiBackend();

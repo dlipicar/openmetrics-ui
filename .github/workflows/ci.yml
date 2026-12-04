@@ -6,6 +6,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -37,9 +40,67 @@ jobs:
       - name: Build the installable package
         run: nix build .#lgx -L
 
+      - name: Check the backend ships as a core module
+        run: tar -tzf result/*.lgx | grep -q openmetrics_ui_backend_plugin
+
       - name: Check the dashboards are valid JSON
         run: for f in src/dashboards/*.json; do jq -e '.uid and .panels' "$f" > /dev/null; done
 
-      - name: UI integration test
-        if: runner.os == 'Linux'
-        run: nix build .#integration-test -L
+  qml:
+    name: qmllint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@main
+        with:
+          extra-conf: |
+            extra-substituters = https://cache.nix.logos.co/public
+            extra-trusted-public-keys = public:zaDAOkd+E3cQyFm9J7qejQYd9HoLJc1SJvnk68hNWeI=
+
+      - name: The view opens no network path
+        # Web content and URLs are the backend's: no web view, no
+        # openUrlExternally, no XMLHttpRequest in the view.
+        run: |
+          if grep -rnE 'QtWebView|QtWebEngine|WebView|openUrlExternally|XMLHttpRequest' src/qml; then
+            exit 1
+          fi
+
+      - name: Locate the Logos design system
+        id: ds
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The view runs on the design system its Basecamp links, so it is
+          # linted against the one the oldest Basecamp it supports pins.
+          basecamp="github:logos-co/logos-basecamp/0.4.0"
+          locked="$(nix flake metadata --json "$basecamp" \
+            | jq -r '.locks.nodes[.locks.nodes.root.inputs["logos-design-system"]].locked | "github:\(.owner)/\(.repo)/\(.rev)"')"
+          importpath="$(nix flake prefetch --json "$locked" | jq -r .storePath)/src/qml"
+          [ -d "$importpath/Logos/Theme" ] || { echo "No Logos/Theme under $importpath" >&2; exit 1; }
+          echo "importpath=$importpath" >> "$GITHUB_OUTPUT"
+          nixpkgs="$(nix eval --impure --raw --expr \
+            '(builtins.getFlake (toString ./.)).inputs.logos-module-builder.inputs.nixpkgs.outPath')"
+          echo "nixpkgs=$nixpkgs" >> "$GITHUB_OUTPUT"
+
+      - name: qmllint
+        shell: bash
+        run: |
+          set -euo pipefail
+          nix shell "${{ steps.ds.outputs.nixpkgs }}#qt6.qtdeclarative" --command bash -c '
+            set -euo pipefail
+            qtqml="$(dirname "$(dirname "$(readlink -f "$(command -v qmllint)")")")/lib/qt-6/qml"
+            # --max-warnings 0 makes warnings fail. `logos` is a context
+            # property the host installs, so unqualified access is info only.
+            qmllint \
+              --max-warnings 0 \
+              --unqualified info \
+              -I src/qml \
+              -I "${{ steps.ds.outputs.importpath }}" \
+              -I "$qtqml" \
+              $(find src/qml -name "*.qml" | sort)
+          '

@@ -7,11 +7,8 @@
   };
 
   inputs = {
-    logos-design-system.url = "github:logos-co/logos-design-system";
-    logos-module-builder = {
-      url = "github:logos-co/logos-module-builder/0.3.3";
-      inputs.logos-design-system.follows = "logos-design-system";
-    };
+    # 0.4.0 builds the backend as a core module ("backend": "module").
+    logos-module-builder.url = "github:logos-co/logos-module-builder/0.4.0";
     openmetrics = {
       url = "github:logos-co/openmetrics-module/v0.1.2";
       inputs.logos-module-builder.follows = "logos-module-builder";

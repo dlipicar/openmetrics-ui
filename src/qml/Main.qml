@@ -8,6 +8,7 @@ import Logos.Layouts
 
 Rectangle {
     id: root
+    objectName: "openmetricsUi"
     color: Theme.palette.background
 
     readonly property var backend: logos.module("openmetrics_ui")
@@ -33,14 +34,8 @@ Rectangle {
         { title: "Logos Modules", uid: "logos-modules" }
     ]
     property string dashboard: dashboards[0].uid
-    readonly property string dashboardUrl: grafanaUrl === "" ? ""
-        : grafanaUrl + "/d/" + dashboard + "?orgId=1&refresh=10s"
 
     readonly property real margin: Theme.pageMargin(width)
-
-    // Basecamp crashes when QtWebView is initialised after its QApplication.
-    readonly property bool canEmbed: Qt.application.name === "LogosStandalone"
-    property var webView: null
 
     component SectionTitle: LogosText {
         Layout.fillWidth: true
@@ -84,9 +79,6 @@ Rectangle {
     }
     Component.onCompleted: root.ready = root.backend !== null && logos.isViewModuleReady("openmetrics_ui")
 
-    onDashboardUrlChanged: updateWebView()
-    onStackStateChanged: updateWebView()
-
     function parse(json, fallback) {
         try { return json ? JSON.parse(json) : fallback } catch (e) { return fallback }
     }
@@ -101,25 +93,6 @@ Rectangle {
 
     function restart() {
         call(backend.restart())
-    }
-
-    function updateWebView() {
-        if (!canEmbed)
-            return
-        const show = running && dashboardUrl !== ""
-        if (show && !webView) {
-            try {
-                webView = Qt.createQmlObject("import QtQuick; import QtWebView; WebView { anchors.fill: parent }", webHost)
-            } catch (e) {
-                console.warn("openmetrics_ui: embedded browser unavailable:", e)
-                return
-            }
-        }
-        if (webView) {
-            webView.visible = show
-            if (show && webView.url.toString() !== dashboardUrl)
-                webView.url = dashboardUrl
-        }
     }
 
     function stateColor(s) {
@@ -154,6 +127,17 @@ Rectangle {
 
     LogosMenu {
         id: barMenu
+        objectName: "barMenu"
+        // As a dropdown, as wide as its longest item, which would be cut at the
+        // menu's default width. As a sheet it spans the window.
+        onAboutToShow: {
+            if (sheet)
+                return
+            let widest = 0
+            for (let i = 0; i < count; ++i)
+                widest = Math.max(widest, itemAt(i).implicitWidth)
+            width = Math.max(implicitWidth, widest + leftPadding + rightPadding)
+        }
         Repeater {
             model: root.dashboards
             LogosMenuItem {
@@ -184,8 +168,8 @@ Rectangle {
 
                 LogosText {
                     text: "Metrics"
-                    font.pixelSize: bar.phone ? Theme.typography.subtitleText : Theme.typography.panelTitleText
-                    font.weight: Theme.typography.weightBold
+                    font.pixelSize: bar.titleItem.font.pixelSize
+                    font.weight: bar.titleItem.font.weight
                 }
                 LogosBadge {
                     text: root.stackState
@@ -205,6 +189,7 @@ Rectangle {
 
                     LogosComboBox {
                         id: picker
+                        objectName: "dashboardPicker"
                         visible: !barActions.folded
                         implicitWidth: 180
                         textRole: "title"
@@ -218,7 +203,7 @@ Rectangle {
                         text: "Open in browser"
                         variant: LogosButton.Variant.Primary
                         compact: true
-                        enabled: root.dashboardUrl !== ""
+                        enabled: root.grafanaUrl !== ""
                         onClicked: root.openGrafana(root.dashboard)
                     }
                     LogosButton {
@@ -237,15 +222,9 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            Item {
-                id: webHost
-                anchors.fill: parent
-            }
-
             LogosScrollView {
                 id: scroll
                 anchors.fill: parent
-                visible: !(root.webView && root.webView.visible)
                 contentWidth: availableWidth
 
                 Item {
@@ -303,20 +282,26 @@ Rectangle {
                             visible: root.running && root.delivery !== null
                             spacing: Theme.spacing.medium
 
-                            RowLayout {
+                            // The version is the node's own and can be long: it
+                            // moves under the title rather than past the edge.
+                            LogosItemLayout {
                                 Layout.fillWidth: true
-                                spacing: Theme.spacing.medium
 
                                 SectionTitle {
                                     text: "Logos Delivery"
                                 }
-                                LogosText {
-                                    color: Theme.palette.textSecondary
-                                    text: root.delivery
-                                        ? [root.delivery.version, "up " + root.fmt(root.delivery.uptime, "s")]
-                                            .filter(function (part) { return part }).join("  ·  ")
-                                        : ""
-                                }
+                                meta: [
+                                    LogosText {
+                                        objectName: "deliveryVersion"
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
+                                        color: Theme.palette.textSecondary
+                                        text: root.delivery
+                                            ? [root.delivery.version, "up " + root.fmt(root.delivery.uptime, "s")]
+                                                .filter(function (part) { return part }).join("  ·  ")
+                                            : ""
+                                    }
+                                ]
                             }
 
                             LogosCardGrid {
@@ -406,10 +391,18 @@ Rectangle {
                                     ServiceRow {
                                         title: "Grafana"
                                         url: root.grafanaUrl
-                                        caption: url !== "" ? "Anonymous read access; sign in as admin / admin to edit." : ""
                                         showSeparator: false
                                     }
                                 }
+                            }
+
+                            // Under the card, where it wraps: a row's caption is cut.
+                            Footnote {
+                                objectName: "grafanaSignIn"
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: root.grafanaUrl !== ""
+                                    ? "Grafana allows anonymous read access; sign in as admin / admin to edit." : ""
                             }
                         }
                     }
@@ -435,10 +428,11 @@ Rectangle {
                 text: root.ready && root.backend ? root.backend.versions : ""
             }
             Footnote {
+                objectName: "dataDir"
                 width: Math.min(implicitWidth, parent.width)
                 text: root.ready && root.backend && root.backend.dataDir !== ""
                     ? "Data in " + root.backend.dataDir : ""
-                elide: Text.ElideMiddle
+                wrapMode: Text.Wrap
             }
         }
     }
