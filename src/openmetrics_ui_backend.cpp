@@ -47,6 +47,8 @@ const QStringList kNeverScraped = {
     QStringLiteral("capability_module"),
     QStringLiteral("modules_state"),
     QStringLiteral("openmetrics"),
+    // This backend: a core module now, so listed with the others.
+    QStringLiteral("openmetrics_ui_backend"),
     QStringLiteral("package_manager"),
     QStringLiteral("package_downloader"),
 };
@@ -258,11 +260,16 @@ void OpenmetricsUiBackend::startStack()
     setPrometheusUrl({});
 
     if (!QDir().mkpath(m_dataDir)) {
-        const QString fallback = QDir::tempPath() + QStringLiteral("/logos-openmetrics_ui");
+        // The module's own data folder, not a shared temp dir where another
+        // user could leave binaries for this backend to run.
+        const QString fallback = QString::fromStdString(instancePersistencePath());
+        if (fallback.isEmpty() || !QDir().mkpath(fallback)) {
+            fail(QStringLiteral("Cannot create %1").arg(m_dataDir));
+            return;
+        }
         qWarning().noquote() << "openmetrics_ui: cannot create" << m_dataDir << "- using" << fallback;
         m_dataDir = fallback;
         setDataDir(m_dataDir);
-        QDir().mkpath(m_dataDir);
     }
 
     m_metricsPort = pickPort(kMetricsPort);

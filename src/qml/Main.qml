@@ -8,6 +8,7 @@ import Logos.Layouts
 
 Rectangle {
     id: root
+    objectName: "openmetricsUi"
     color: Theme.palette.background
 
     readonly property var backend: logos.module("openmetrics_ui")
@@ -33,14 +34,8 @@ Rectangle {
         { title: "Logos Modules", uid: "logos-modules" }
     ]
     property string dashboard: dashboards[0].uid
-    readonly property string dashboardUrl: grafanaUrl === "" ? ""
-        : grafanaUrl + "/d/" + dashboard + "?orgId=1&refresh=10s"
 
     readonly property real margin: Theme.pageMargin(width)
-
-    // Basecamp crashes when QtWebView is initialised after its QApplication.
-    readonly property bool canEmbed: Qt.application.name === "LogosStandalone"
-    property var webView: null
 
     component SectionTitle: LogosText {
         Layout.fillWidth: true
@@ -84,9 +79,6 @@ Rectangle {
     }
     Component.onCompleted: root.ready = root.backend !== null && logos.isViewModuleReady("openmetrics_ui")
 
-    onDashboardUrlChanged: updateWebView()
-    onStackStateChanged: updateWebView()
-
     function parse(json, fallback) {
         try { return json ? JSON.parse(json) : fallback } catch (e) { return fallback }
     }
@@ -101,25 +93,6 @@ Rectangle {
 
     function restart() {
         call(backend.restart())
-    }
-
-    function updateWebView() {
-        if (!canEmbed)
-            return
-        const show = running && dashboardUrl !== ""
-        if (show && !webView) {
-            try {
-                webView = Qt.createQmlObject("import QtQuick; import QtWebView; WebView { anchors.fill: parent }", webHost)
-            } catch (e) {
-                console.warn("openmetrics_ui: embedded browser unavailable:", e)
-                return
-            }
-        }
-        if (webView) {
-            webView.visible = show
-            if (show && webView.url.toString() !== dashboardUrl)
-                webView.url = dashboardUrl
-        }
     }
 
     function stateColor(s) {
@@ -218,7 +191,7 @@ Rectangle {
                         text: "Open in browser"
                         variant: LogosButton.Variant.Primary
                         compact: true
-                        enabled: root.dashboardUrl !== ""
+                        enabled: root.grafanaUrl !== ""
                         onClicked: root.openGrafana(root.dashboard)
                     }
                     LogosButton {
@@ -237,15 +210,9 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            Item {
-                id: webHost
-                anchors.fill: parent
-            }
-
             LogosScrollView {
                 id: scroll
                 anchors.fill: parent
-                visible: !(root.webView && root.webView.visible)
                 contentWidth: availableWidth
 
                 Item {
