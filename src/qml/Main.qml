@@ -127,6 +127,17 @@ Rectangle {
 
     LogosMenu {
         id: barMenu
+        objectName: "barMenu"
+        // As a dropdown, as wide as its longest item, which would be cut at the
+        // menu's default width. As a sheet it spans the window.
+        onAboutToShow: {
+            if (sheet)
+                return
+            let widest = 0
+            for (let i = 0; i < count; ++i)
+                widest = Math.max(widest, itemAt(i).implicitWidth)
+            width = Math.max(implicitWidth, widest + leftPadding + rightPadding)
+        }
         Repeater {
             model: root.dashboards
             LogosMenuItem {
@@ -157,8 +168,8 @@ Rectangle {
 
                 LogosText {
                     text: "Metrics"
-                    font.pixelSize: bar.phone ? Theme.typography.subtitleText : Theme.typography.panelTitleText
-                    font.weight: Theme.typography.weightBold
+                    font.pixelSize: bar.titleItem.font.pixelSize
+                    font.weight: bar.titleItem.font.weight
                 }
                 LogosBadge {
                     text: root.stackState
@@ -178,6 +189,7 @@ Rectangle {
 
                     LogosComboBox {
                         id: picker
+                        objectName: "dashboardPicker"
                         visible: !barActions.folded
                         implicitWidth: 180
                         textRole: "title"
@@ -270,20 +282,26 @@ Rectangle {
                             visible: root.running && root.delivery !== null
                             spacing: Theme.spacing.medium
 
-                            RowLayout {
+                            // The version is the node's own and can be long: it
+                            // moves under the title rather than past the edge.
+                            LogosItemLayout {
                                 Layout.fillWidth: true
-                                spacing: Theme.spacing.medium
 
                                 SectionTitle {
                                     text: "Logos Delivery"
                                 }
-                                LogosText {
-                                    color: Theme.palette.textSecondary
-                                    text: root.delivery
-                                        ? [root.delivery.version, "up " + root.fmt(root.delivery.uptime, "s")]
-                                            .filter(function (part) { return part }).join("  ·  ")
-                                        : ""
-                                }
+                                meta: [
+                                    LogosText {
+                                        objectName: "deliveryVersion"
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
+                                        color: Theme.palette.textSecondary
+                                        text: root.delivery
+                                            ? [root.delivery.version, "up " + root.fmt(root.delivery.uptime, "s")]
+                                                .filter(function (part) { return part }).join("  ·  ")
+                                            : ""
+                                    }
+                                ]
                             }
 
                             LogosCardGrid {
@@ -373,10 +391,18 @@ Rectangle {
                                     ServiceRow {
                                         title: "Grafana"
                                         url: root.grafanaUrl
-                                        caption: url !== "" ? "Anonymous read access; sign in as admin / admin to edit." : ""
                                         showSeparator: false
                                     }
                                 }
+                            }
+
+                            // Under the card, where it wraps: a row's caption is cut.
+                            Footnote {
+                                objectName: "grafanaSignIn"
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: root.grafanaUrl !== ""
+                                    ? "Grafana allows anonymous read access; sign in as admin / admin to edit." : ""
                             }
                         }
                     }
@@ -402,10 +428,11 @@ Rectangle {
                 text: root.ready && root.backend ? root.backend.versions : ""
             }
             Footnote {
+                objectName: "dataDir"
                 width: Math.min(implicitWidth, parent.width)
                 text: root.ready && root.backend && root.backend.dataDir !== ""
                     ? "Data in " + root.backend.dataDir : ""
-                elide: Text.ElideMiddle
+                wrapMode: Text.Wrap
             }
         }
     }
