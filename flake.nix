@@ -12,15 +12,15 @@
       inputs.logos-sdk-common.follows = "logos-sdk-common";
     };
     logos-view-module = {
-      url = "github:logos-co/logos-view-module";
+      url = "github:logos-co/logos-view-module/logos-core-nim";
       flake = false;
     };
     logos-view-module-runtime = {
-      url = "github:logos-co/logos-view-module-runtime";
+      url = "github:logos-co/logos-view-module-runtime/logos-core-nim";
       flake = false;
     };
     logos-module-builder = {
-      url = "github:logos-co/logos-module-builder";
+      url = "github:logos-co/logos-module-builder/logos-core-nim";
       inputs.logos-sdk-cpp.follows = "logos-sdk-cpp";
       inputs.logos-sdk-common.follows = "logos-sdk-common";
       inputs.logos-core-nim.follows = "logos-core-nim";
