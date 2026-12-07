@@ -33,17 +33,28 @@ Rectangle {
     readonly property int samplesTotal: ready && backend ? Number(backend.samplesTotal || 0) : 0
     readonly property real margin: Theme.pageMargin(width)
 
+    function formatErr(err, fallback) {
+        if (!err) return fallback
+        if (typeof err === "string") return err
+        const f = err.failure || err.error || err
+        if (typeof f === "string") return f
+        const msg = (f && (f.detail || f.message || f.reason || f.code)) || (err.detail || err.message || err.reason || err.code)
+        return msg ? String(msg) : fallback
+    }
+
     function refreshAll() {
         if (!root.ready || !root.backend || typeof logos === "undefined" || !logos)
             return
-        logos.watch(root.backend.refreshInfo(), function () {}, function (err) {
-            root.statusBanner = (err && (err.detail || err.message || err.code)) || "Failed to refresh info"
+        logos.watch(root.backend.refreshInfo(), function () {
+            root.statusBanner = ""
+        }, function (err) {
+            root.statusBanner = root.formatErr(err, "Failed to refresh info")
         })
         logos.watch(root.backend.scrapeNow(), function () {
             root.statusBanner = ""
             root.refreshHistory()
         }, function (err) {
-            root.statusBanner = (err && (err.detail || err.message || err.code)) || "Scrape failed"
+            root.statusBanner = root.formatErr(err, "Scrape failed")
         })
     }
 

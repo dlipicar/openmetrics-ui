@@ -112,6 +112,18 @@ Result<Route> LogosOpenmetricsClient::ensure_openmetrics_route() {
         }
     }
 
+    std::lock_guard<std::mutex> open_lock(route_open_mu_);
+    if (closed_.load(std::memory_order_acquire) || !route_set_) {
+        return unexpected(Failure(ErrorCode::NotReady, "openmetrics_ui_backend is stopping"));
+    }
+    {
+        std::lock_guard<std::mutex> lock(route_mu_);
+        if (openmetrics_route_ && openmetrics_route_->alive &&
+            openmetrics_route_->alive->load(std::memory_order_acquire)) {
+            return openmetrics_route_->route;
+        }
+    }
+
     RouteRequest req;
     req.cardinality = RouteCardinality::Single;
     req.contract_root = ::logos::sdk::gen::doc_openmetrics::document.root;
@@ -124,9 +136,13 @@ Result<Route> LogosOpenmetricsClient::ensure_openmetrics_route() {
     if (!opened) return unexpected(std::move(opened).error());
 
     std::optional<Route> chosen;
+    std::optional<Failure> first_err;
     std::vector<Route> extras;
     for (auto& o : opened->routes) {
-        if (!o.route) continue;
+        if (!o.route) {
+            if (!first_err) first_err = o.route.error();
+            continue;
+        }
         if (!chosen) {
             chosen = std::move(*o.route);
         } else {
@@ -134,7 +150,10 @@ Result<Route> LogosOpenmetricsClient::ensure_openmetrics_route() {
         }
     }
     for (const auto& extra : extras) extra.release();
-    if (!chosen) return unexpected(Failure(ErrorCode::NotReady, "no openmetrics_module provider available"));
+    if (!chosen) {
+        if (first_err) return unexpected(std::move(*first_err));
+        return unexpected(Failure(ErrorCode::NotReady, "no openmetrics_module provider available"));
+    }
 
     std::optional<Route> replaced;
     {
@@ -159,6 +178,18 @@ void LogosOpenmetricsClient::invalidate_openmetrics_route(std::uint64_t route_id
 }
 
 Result<Route> LogosOpenmetricsClient::ensure_target_route(const std::string& target_name) {
+    if (closed_.load(std::memory_order_acquire) || !route_set_) {
+        return unexpected(Failure(ErrorCode::NotReady, "openmetrics_ui_backend is stopping"));
+    }
+    {
+        std::lock_guard<std::mutex> lock(route_mu_);
+        auto it = target_routes_.find(target_name);
+        if (it != target_routes_.end() && it->second.alive && it->second.alive->load(std::memory_order_acquire)) {
+            return it->second.route;
+        }
+    }
+
+    std::lock_guard<std::mutex> open_lock(route_open_mu_);
     if (closed_.load(std::memory_order_acquire) || !route_set_) {
         return unexpected(Failure(ErrorCode::NotReady, "openmetrics_ui_backend is stopping"));
     }

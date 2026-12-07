@@ -57,6 +57,7 @@ private:
     std::uint64_t timeout_ms_ = 10000u;
     std::atomic<bool> closed_{false};
 
+    mutable std::mutex route_open_mu_;
     mutable std::mutex route_mu_;
     std::optional<CachedRoute> openmetrics_route_;
     std::unordered_map<std::string, CachedRoute> target_routes_;
