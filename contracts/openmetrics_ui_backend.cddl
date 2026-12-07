@@ -1,0 +1,283 @@
+; -- metadata --
+_module = "openmetrics_ui_backend"
+
+; openmetrics_ui_backend: Sandboxed Qt-free C++20 UI backend for Logos Metrics
+; (`openmetrics-ui` v2 on `logos-core-nim` / `logos-sdk-cpp`).
+;
+; Runs inside `logos-module-host` with `placement: "sandbox"`, `permissions: []`.
+; Eliminates legacy `curl | tar` binary downloads and `QProcess` spawning ([SEC-0010]).
+; Scrapes `openmetrics_module` v1 (`openmetrics.start`, `openmetrics.stop`,
+; `openmetrics.get_info`, `openmetrics.scrape`) and optional direct `lcn.metrics_source`
+; providers (`collect_metrics`, `collect_open_metrics_text`), parses Prometheus/OpenMetrics
+; 1.0.0 text in C++20, maintains bounded time-series ring buffers for QML live charts,
+; and publishes reactive `CborListSource` targets & metrics tables.
+;
+; Conformance:
+;   - [BC-C3] / IFC §1.5: All `*_event` declarations have map-valued bodies,
+;     <= 128 ASCII bytes, and zero `_sensitive` fields.
+;   - [IFC §1.3]: Field names avoid reserved `_count`, `_len`, and `has_` forms.
+
+; -- common types --
+
+openmetrics_ui.failure = {
+  code: tstr .size (1..64),
+  ? detail: tstr .size (1..512),
+}
+
+openmetrics_ui.target_format = "data" / "text"
+
+openmetrics_ui.metric_kind =
+  "counter" /
+  "gauge" /
+  "histogram" /
+  "gaugehistogram" /
+  "summary" /
+  "info" /
+  "stateset" /
+  "unknown"
+
+openmetrics_ui.module_summary = {
+  module_name: tstr .size (1..128),
+  series_total: uint32,
+  healthy: bool,
+  primary_metric_name: tstr .size (0..128),
+  primary_metric_value: tstr .size (0..64),
+}
+
+; -- view state --
+
+openmetrics_ui.get_view_state_request = {}
+
+openmetrics_ui.get_view_state_response = {
+  running: bool,
+  listen_host: tstr .size (0..64),
+  port: uint16,
+  scrape_url: tstr .size (0..256),
+  targets_total: uint32,
+  samples_total: uint32,
+  poll_interval_ms: uint32,
+  last_scrape_ms: uint64,
+  last_error: tstr .size (0..512),
+  filter_module: tstr .size (0..128),
+  filter_query: tstr .size (0..128),
+  storage_series: uint32,
+  delivery_series: uint32,
+  blockchain_series: uint32,
+  storage_peers: uint64,
+  delivery_peers: uint64,
+  blockchain_tip_slot: uint64,
+  summaries: [* openmetrics_ui.module_summary],
+}
+
+openmetrics_ui.view_state_changed_event = {
+  ? running: bool,
+  ? listen_host: tstr .size (0..64),
+  ? port: uint16,
+  ? scrape_url: tstr .size (0..256),
+  ? targets_total: uint32,
+  ? samples_total: uint32,
+  ? poll_interval_ms: uint32,
+  ? last_scrape_ms: uint64,
+  ? last_error: tstr .size (0..512),
+  ? filter_module: tstr .size (0..128),
+  ? filter_query: tstr .size (0..128),
+  ? storage_series: uint32,
+  ? delivery_series: uint32,
+  ? blockchain_series: uint32,
+  ? storage_peers: uint64,
+  ? delivery_peers: uint64,
+  ? blockchain_tip_slot: uint64,
+  ? summaries: [* openmetrics_ui.module_summary],
+}
+
+; -- reactive list models (lcn_ui_model.cddl + CborListSource) --
+
+openmetrics_ui.target_row = {
+  name: tstr .size (1..128),
+  label: tstr .size (1..128),
+  format: openmetrics_ui.target_format,
+  series_total: uint32,
+  last_scrape_ms: uint64,
+  healthy: bool,
+}
+
+openmetrics_ui.targets_snapshot_request = {
+  ? offset: uint32,
+  ? limit: uint32,
+}
+
+openmetrics_ui.targets_snapshot_response = {
+  revision: uint64,
+  total: uint32,
+  rows: [* openmetrics_ui.target_row],
+}
+
+openmetrics_ui.targets_delta_op =
+  { op: "reset", rows: [* openmetrics_ui.target_row], total: uint32 } /
+  { op: "insert", index: uint32, rows: [* openmetrics_ui.target_row] } /
+  { op: "update", index: uint32, rows: [* openmetrics_ui.target_row], ? changed_fields: [* lcn_ui.field_name] } /
+  lcn_ui.remove_op
+
+openmetrics_ui.targets_delta_event = {
+  prev_revision: uint64,
+  new_revision: uint64,
+  ops: [* openmetrics_ui.targets_delta_op],
+}
+
+openmetrics_ui.metric_row = {
+  series_id: tstr .size (1..256),
+  name: tstr .size (1..128),
+  module_label: tstr .size (0..128),
+  kind: openmetrics_ui.metric_kind,
+  help: tstr .size (0..512),
+  labels_text: tstr .size (0..512),
+  value_text: tstr .size (1..64),
+  updated_ms: uint64,
+}
+
+openmetrics_ui.metrics_snapshot_request = {
+  ? offset: uint32,
+  ? limit: uint32,
+}
+
+openmetrics_ui.metrics_snapshot_response = {
+  revision: uint64,
+  total: uint32,
+  rows: [* openmetrics_ui.metric_row],
+}
+
+openmetrics_ui.metrics_delta_op =
+  { op: "reset", rows: [* openmetrics_ui.metric_row], total: uint32 } /
+  { op: "insert", index: uint32, rows: [* openmetrics_ui.metric_row] } /
+  { op: "update", index: uint32, rows: [* openmetrics_ui.metric_row], ? changed_fields: [* lcn_ui.field_name] } /
+  lcn_ui.remove_op
+
+openmetrics_ui.metrics_delta_event = {
+  prev_revision: uint64,
+  new_revision: uint64,
+  ops: [* openmetrics_ui.metrics_delta_op],
+}
+
+; -- bounded time-series ring buffer history (QML live sparklines/charts) --
+
+openmetrics_ui.history_point = {
+  timestamp_ms: uint64,
+  value_text: tstr .size (1..64),
+}
+
+openmetrics_ui.series_history_entry = {
+  series_id: tstr .size (1..256),
+  name: tstr .size (1..128),
+  module_label: tstr .size (0..128),
+  points: [* openmetrics_ui.history_point],
+}
+
+openmetrics_ui.series_history_request = {
+  series_id: tstr .size (1..256),
+  ? max_points: uint32,
+}
+
+openmetrics_ui.series_history_response =
+  {
+    series_id: tstr .size (1..256),
+    name: tstr .size (1..128),
+    module_label: tstr .size (0..128),
+    points: [* openmetrics_ui.history_point],
+  } /
+  { failure: openmetrics_ui.failure }
+
+openmetrics_ui.history_snapshot_request = {
+  ? module_label: tstr .size (1..128),
+  ? max_points: uint32,
+}
+
+openmetrics_ui.history_snapshot_response = {
+  series: [* openmetrics_ui.series_history_entry],
+}
+
+; -- events --
+
+openmetrics_ui.error_event = {
+  code: tstr .size (1..64),
+  message: tstr .size (1..512),
+}
+
+; -- exporter & scraping operations --
+
+openmetrics_ui.start_exporter_request = {}
+
+openmetrics_ui.start_exporter_response =
+  {
+    running: bool,
+    listen_host: tstr .size (1..64),
+    port: uint16,
+    scrape_url: tstr .size (1..256),
+  } /
+  { failure: openmetrics_ui.failure }
+
+openmetrics_ui.stop_exporter_request = {}
+
+openmetrics_ui.stop_exporter_response =
+  { running: bool } /
+  { failure: openmetrics_ui.failure }
+
+openmetrics_ui.refresh_info_request = {}
+
+openmetrics_ui.refresh_info_response =
+  {
+    running: bool,
+    listen_host: tstr .size (0..64),
+    port: uint16,
+    scrape_url: tstr .size (0..256),
+    targets_total: uint32,
+  } /
+  { failure: openmetrics_ui.failure }
+
+openmetrics_ui.scrape_now_request = {}
+
+openmetrics_ui.scrape_now_response =
+  {
+    samples_total: uint32,
+    targets_total: uint32,
+    scraped_at_ms: uint64,
+    raw_bytes: uint32,
+  } /
+  { failure: openmetrics_ui.failure }
+
+openmetrics_ui.collect_target_metrics_request = {
+  target_name: tstr .size (1..128),
+  ? format: openmetrics_ui.target_format,
+}
+
+openmetrics_ui.collect_target_metrics_response =
+  {
+    target_name: tstr .size (1..128),
+    samples_total: uint32,
+    collected_at_ms: uint64,
+  } /
+  { failure: openmetrics_ui.failure }
+
+openmetrics_ui.set_poll_interval_request = {
+  poll_interval_ms: uint32,
+}
+
+openmetrics_ui.set_poll_interval_response =
+  { poll_interval_ms: uint32 } /
+  { failure: openmetrics_ui.failure }
+
+openmetrics_ui.set_filter_request = {
+  ? module_label: tstr .size (0..128),
+  ? query: tstr .size (0..128),
+}
+
+openmetrics_ui.set_filter_response = {
+  filter_module: tstr .size (0..128),
+  filter_query: tstr .size (0..128),
+  matched_total: uint32,
+}
+
+openmetrics_ui.clear_history_request = {}
+
+openmetrics_ui.clear_history_response = {
+  cleared_series: uint32,
+}
