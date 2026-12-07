@@ -283,6 +283,18 @@ void OpenmetricsUiEngine::recompute_summaries_locked(::openmetrics_ui::View_stat
     std::uint64_t delivery_peers = 0u;
     std::uint64_t blockchain_tip_slot = 0u;
 
+    auto is_peer_count_metric = [](const std::string& lname) {
+        if (lname.ends_with("_created") || lname.ends_with("_total") ||
+            lname.ends_with("_bucket") || lname.ends_with("_count") || lname.ends_with("_sum")) {
+            return false;
+        }
+        return lname == "libp2p_peers" ||
+               lname.ends_with("_connected_peers") ||
+               lname.find("connected_peers") != std::string::npos ||
+               lname.ends_with("_peer_count") ||
+               lname.ends_with("_num_peers");
+    };
+
     for (const auto& row : all_samples_) {
         const std::string mod = row.module_label.empty() ? "unlabeled" : row.module_label;
         auto& sum = by_mod[mod];
@@ -297,7 +309,7 @@ void OpenmetricsUiEngine::recompute_summaries_locked(::openmetrics_ui::View_stat
         const std::string lname = to_lower_copy(row.name);
         if (is_storage_module(mod)) {
             ++storage_series;
-            if (lname.find("peer") != std::string::npos) {
+            if (is_peer_count_metric(lname)) {
                 storage_peers = std::max(storage_peers, parse_u64_clamped(row.value_text));
                 sum.primary_metric_name = clamp_str(row.name, 128u);
                 sum.primary_metric_value = clamp_str(row.value_text, 64u);
@@ -305,7 +317,7 @@ void OpenmetricsUiEngine::recompute_summaries_locked(::openmetrics_ui::View_stat
         }
         if (is_delivery_module(mod)) {
             ++delivery_series;
-            if (lname.find("peer") != std::string::npos) {
+            if (is_peer_count_metric(lname)) {
                 delivery_peers = std::max(delivery_peers, parse_u64_clamped(row.value_text));
                 sum.primary_metric_name = clamp_str(row.name, 128u);
                 sum.primary_metric_value = clamp_str(row.value_text, 64u);
@@ -313,8 +325,9 @@ void OpenmetricsUiEngine::recompute_summaries_locked(::openmetrics_ui::View_stat
         }
         if (is_blockchain_module(mod)) {
             ++blockchain_series;
-            if (lname.find("slot") != std::string::npos || lname.find("height") != std::string::npos ||
-                lname.find("tip") != std::string::npos) {
+            if (!lname.ends_with("_created") &&
+                (lname.find("slot") != std::string::npos || lname.find("height") != std::string::npos ||
+                 lname.find("tip") != std::string::npos)) {
                 blockchain_tip_slot = std::max(blockchain_tip_slot, parse_u64_clamped(row.value_text));
                 sum.primary_metric_name = clamp_str(row.name, 128u);
                 sum.primary_metric_value = clamp_str(row.value_text, 64u);

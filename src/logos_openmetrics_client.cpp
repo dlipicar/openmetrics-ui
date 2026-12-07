@@ -100,7 +100,8 @@ void LogosOpenmetricsClient::close() noexcept {
     route_set_.close();
 }
 
-Result<Route> LogosOpenmetricsClient::ensure_openmetrics_route() {
+Result<Route> LogosOpenmetricsClient::ensure_openmetrics_route(bool* was_cached) {
+    if (was_cached) *was_cached = false;
     if (closed_.load(std::memory_order_acquire) || !route_set_) {
         return unexpected(Failure(ErrorCode::NotReady, "openmetrics_ui_backend is stopping"));
     }
@@ -108,6 +109,7 @@ Result<Route> LogosOpenmetricsClient::ensure_openmetrics_route() {
         std::lock_guard<std::mutex> lock(route_mu_);
         if (openmetrics_route_ && openmetrics_route_->alive &&
             openmetrics_route_->alive->load(std::memory_order_acquire)) {
+            if (was_cached) *was_cached = true;
             return openmetrics_route_->route;
         }
     }
@@ -120,6 +122,7 @@ Result<Route> LogosOpenmetricsClient::ensure_openmetrics_route() {
         std::lock_guard<std::mutex> lock(route_mu_);
         if (openmetrics_route_ && openmetrics_route_->alive &&
             openmetrics_route_->alive->load(std::memory_order_acquire)) {
+            if (was_cached) *was_cached = true;
             return openmetrics_route_->route;
         }
     }
@@ -177,7 +180,8 @@ void LogosOpenmetricsClient::invalidate_openmetrics_route(std::uint64_t route_id
     if (to_release) to_release->release();
 }
 
-Result<Route> LogosOpenmetricsClient::ensure_target_route(const std::string& target_name) {
+Result<Route> LogosOpenmetricsClient::ensure_target_route(const std::string& target_name, bool* was_cached) {
+    if (was_cached) *was_cached = false;
     if (closed_.load(std::memory_order_acquire) || !route_set_) {
         return unexpected(Failure(ErrorCode::NotReady, "openmetrics_ui_backend is stopping"));
     }
@@ -185,6 +189,7 @@ Result<Route> LogosOpenmetricsClient::ensure_target_route(const std::string& tar
         std::lock_guard<std::mutex> lock(route_mu_);
         auto it = target_routes_.find(target_name);
         if (it != target_routes_.end() && it->second.alive && it->second.alive->load(std::memory_order_acquire)) {
+            if (was_cached) *was_cached = true;
             return it->second.route;
         }
     }
@@ -197,6 +202,7 @@ Result<Route> LogosOpenmetricsClient::ensure_target_route(const std::string& tar
         std::lock_guard<std::mutex> lock(route_mu_);
         auto it = target_routes_.find(target_name);
         if (it != target_routes_.end() && it->second.alive && it->second.alive->load(std::memory_order_acquire)) {
+            if (was_cached) *was_cached = true;
             return it->second.route;
         }
     }
@@ -295,20 +301,36 @@ Result<Resp> LogosOpenmetricsClient::call_prepared(PrepareFn&& prepare_fn, std::
     return out;
 }
 
-ClientResult<ExporterStartInfo> LogosOpenmetricsClient::start_exporter() {
-    auto route = ensure_openmetrics_route();
-    if (!route) return from_sdk_failure<ExporterStartInfo>(route.error());
-    const std::uint64_t rid = route->route_id();
-    OpenmetricsModuleClient client(*route);
-    ::openmetrics::Start_request req;
-    auto r = call_prepared<::openmetrics::Start_response>(
-        [&](auto&& cb) { return client.prepare_start(req, timeout_ms_, std::forward<decltype(cb)>(cb)); }, timeout_ms_);
-    if (!r) {
-        if (r.error().code == ErrorCode::NotReady || r.error().code == ErrorCode::Transport) {
+template <class Resp, class PrepareFn>
+Result<Resp> LogosOpenmetricsClient::invoke_openmetrics(PrepareFn&& prepare_fn, std::uint64_t timeout_ms) {
+    auto is_stale = [](ErrorCode c) {
+        return c == ErrorCode::NotReady || c == ErrorCode::Transport || c == ErrorCode::NotAuthorised;
+    };
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        bool was_cached = false;
+        auto route = ensure_openmetrics_route(&was_cached);
+        if (!route) return unexpected(std::move(route).error());
+        const std::uint64_t rid = route->route_id();
+        OpenmetricsModuleClient client(*route);
+        auto r = call_prepared<Resp>(
+            [&](auto&& cb) { return prepare_fn(client, std::forward<decltype(cb)>(cb)); }, timeout_ms);
+        if (!r && is_stale(r.error().code)) {
             invalidate_openmetrics_route(rid);
+            if (attempt == 0 && was_cached) continue;
         }
-        return from_sdk_failure<ExporterStartInfo>(r.error());
+        return r;
     }
+    return unexpected(Failure(ErrorCode::NotReady, "openmetrics_module route unavailable"));
+}
+
+ClientResult<ExporterStartInfo> LogosOpenmetricsClient::start_exporter() {
+    ::openmetrics::Start_request req;
+    auto r = invoke_openmetrics<::openmetrics::Start_response>(
+        [&](OpenmetricsModuleClient& client, auto&& cb) {
+            return client.prepare_start(req, timeout_ms_, std::forward<decltype(cb)>(cb));
+        },
+        timeout_ms_);
+    if (!r) return from_sdk_failure<ExporterStartInfo>(r.error());
     return std::visit(
         [](const auto& arm) -> ClientResult<ExporterStartInfo> {
             using Arm = std::decay_t<decltype(arm)>;
@@ -322,19 +344,13 @@ ClientResult<ExporterStartInfo> LogosOpenmetricsClient::start_exporter() {
 }
 
 ClientResult<Unit> LogosOpenmetricsClient::stop_exporter() {
-    auto route = ensure_openmetrics_route();
-    if (!route) return from_sdk_failure<Unit>(route.error());
-    const std::uint64_t rid = route->route_id();
-    OpenmetricsModuleClient client(*route);
     ::openmetrics::Stop_request req;
-    auto r = call_prepared<::openmetrics::Stop_response>(
-        [&](auto&& cb) { return client.prepare_stop(req, timeout_ms_, std::forward<decltype(cb)>(cb)); }, timeout_ms_);
-    if (!r) {
-        if (r.error().code == ErrorCode::NotReady || r.error().code == ErrorCode::Transport) {
-            invalidate_openmetrics_route(rid);
-        }
-        return from_sdk_failure<Unit>(r.error());
-    }
+    auto r = invoke_openmetrics<::openmetrics::Stop_response>(
+        [&](OpenmetricsModuleClient& client, auto&& cb) {
+            return client.prepare_stop(req, timeout_ms_, std::forward<decltype(cb)>(cb));
+        },
+        timeout_ms_);
+    if (!r) return from_sdk_failure<Unit>(r.error());
     return std::visit(
         [](const auto& arm) -> ClientResult<Unit> {
             using Arm = std::decay_t<decltype(arm)>;
@@ -348,20 +364,13 @@ ClientResult<Unit> LogosOpenmetricsClient::stop_exporter() {
 }
 
 ClientResult<ExporterInfo> LogosOpenmetricsClient::get_info() {
-    auto route = ensure_openmetrics_route();
-    if (!route) return from_sdk_failure<ExporterInfo>(route.error());
-    const std::uint64_t rid = route->route_id();
-    OpenmetricsModuleClient client(*route);
     ::openmetrics::Get_info_request req;
-    auto r = call_prepared<::openmetrics::Get_info_response>(
-        [&](auto&& cb) { return client.prepare_get_info(req, timeout_ms_, std::forward<decltype(cb)>(cb)); },
+    auto r = invoke_openmetrics<::openmetrics::Get_info_response>(
+        [&](OpenmetricsModuleClient& client, auto&& cb) {
+            return client.prepare_get_info(req, timeout_ms_, std::forward<decltype(cb)>(cb));
+        },
         timeout_ms_);
-    if (!r) {
-        if (r.error().code == ErrorCode::NotReady || r.error().code == ErrorCode::Transport) {
-            invalidate_openmetrics_route(rid);
-        }
-        return from_sdk_failure<ExporterInfo>(r.error());
-    }
+    if (!r) return from_sdk_failure<ExporterInfo>(r.error());
     ExporterInfo out;
     out.running = r->running;
     out.listen_host = r->listen_host;
@@ -378,20 +387,13 @@ ClientResult<ExporterInfo> LogosOpenmetricsClient::get_info() {
 }
 
 ClientResult<std::string> LogosOpenmetricsClient::scrape() {
-    auto route = ensure_openmetrics_route();
-    if (!route) return from_sdk_failure<std::string>(route.error());
-    const std::uint64_t rid = route->route_id();
-    OpenmetricsModuleClient client(*route);
     ::openmetrics::Scrape_request req;
-    auto r = call_prepared<::openmetrics::Scrape_response>(
-        [&](auto&& cb) { return client.prepare_scrape(req, timeout_ms_, std::forward<decltype(cb)>(cb)); },
+    auto r = invoke_openmetrics<::openmetrics::Scrape_response>(
+        [&](OpenmetricsModuleClient& client, auto&& cb) {
+            return client.prepare_scrape(req, timeout_ms_, std::forward<decltype(cb)>(cb));
+        },
         timeout_ms_);
-    if (!r) {
-        if (r.error().code == ErrorCode::NotReady || r.error().code == ErrorCode::Transport) {
-            invalidate_openmetrics_route(rid);
-        }
-        return from_sdk_failure<std::string>(r.error());
-    }
+    if (!r) return from_sdk_failure<std::string>(r.error());
     return ClientResult<std::string>::success(std::move(r->text));
 }
 
