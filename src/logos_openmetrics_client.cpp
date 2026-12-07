@@ -8,9 +8,11 @@
 #include <logos/sdk/cbor.hpp>
 #include <logos/sdk/codec.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
+#include <random>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -127,10 +129,19 @@ Result<Route> LogosOpenmetricsClient::ensure_openmetrics_route(bool* was_cached)
         }
     }
 
+    static std::atomic<std::uint64_t> rk_seq{0};
+    static const std::uint64_t rk_nonce = [] {
+        std::random_device rd;
+        const auto t = static_cast<std::uint64_t>(
+            std::chrono::system_clock::now().time_since_epoch().count());
+        return (static_cast<std::uint64_t>(rd()) << 32) ^ static_cast<std::uint64_t>(rd()) ^ t;
+    }();
     RouteRequest req;
     req.cardinality = RouteCardinality::Single;
     req.contract_root = ::logos::sdk::gen::doc_openmetrics::document.root;
     req.schema_cbor = openmetrics_schema_cbor_;
+    req.request_key = "omui-" + std::to_string(rk_nonce) + "-" +
+                      std::to_string(rk_seq.fetch_add(1, std::memory_order_relaxed) + 1);
 
     auto alive = std::make_shared<std::atomic<bool>>(true);
     auto opened = route_set_.open_route(req, [alive](ErrorCode) {
@@ -207,10 +218,19 @@ Result<Route> LogosOpenmetricsClient::ensure_target_route(const std::string& tar
         }
     }
 
+    static std::atomic<std::uint64_t> rk_ms_seq{0};
+    static const std::uint64_t rk_ms_nonce = [] {
+        std::random_device rd;
+        const auto t = static_cast<std::uint64_t>(
+            std::chrono::system_clock::now().time_since_epoch().count());
+        return (static_cast<std::uint64_t>(rd()) << 32) ^ static_cast<std::uint64_t>(rd()) ^ t;
+    }();
     RouteRequest req;
     req.cardinality = RouteCardinality::AllRuntimeVisible;
     req.contract_root = ::logos::sdk::gen::doc_lcn_NS_metrics_source::document.root;
     req.schema_cbor = metrics_source_schema_cbor_;
+    req.request_key = "omms-" + std::to_string(rk_ms_nonce) + "-" +
+                      std::to_string(rk_ms_seq.fetch_add(1, std::memory_order_relaxed) + 1);
 
     auto opened = route_set_.open_route(req);
     if (!opened) return unexpected(std::move(opened).error());
