@@ -153,7 +153,8 @@
               ./test_openmetrics_ui_backend "${openmetricsUiLgx}/lib/libopenmetrics_ui_backend.${ext}" | tee report.txt
               grep -q 'OPENMETRICS_UI_BACKEND_TESTS_OK' report.txt
               # openmetrics_module's route on the SDK's lease, against a Runtime Control whose routes end.
-              c++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror -Wno-missing-field-initializers -pthread \
+              c++ -std=c++20 -O2 -fvisibility=hidden -Wall -Wextra -Wpedantic -Werror -Wno-missing-field-initializers \
+                -pthread \
                 -I${./src} \
                 -I${./tests} \
                 -I${logosSdkCpp}/include \
