@@ -8,11 +8,13 @@
     # is the one it pins.
     logos-sdk-cpp.url = "github:logos-co/logos-sdk-cpp/7b55e8460867f928dcba8763bdfc63502c25f1cc";
     logos-sdk-common.follows = "logos-sdk-cpp/logos-sdk-common";
-    # Core builds on the logos-sdk-common its nimble.lock holds (v0.1.11, e701e58); the SDK and the
-    # clients on the one logos-sdk-cpp pins.
+    # No `inputs.logos-sdk-common.follows` on core: core's nimble-deps guard holds logos-sdk-common at its
+    # nimble.lock (v0.1.11, e701e580), so core keeps the one its own flake.lock holds (e701e580) while the
+    # SDK and the clients take 3686c61 through logos-sdk-cpp (e701e580..3686c61: README,
+    # docs/ROUTE-LEASE.md, lcn_conform.nim and testing/* only). The follow comes back once core's lock
+    # moves to a common at or after 3686c61 (after the core hold lifts).
     logos-core-nim = {
       url = "github:logos-co/logos-core-nim/d8f754ccd553f42e6cd0d87668da932daf3e7cbb";
-      inputs.logos-sdk-common.url = "github:logos-co/logos-sdk-common/e701e580de3b497ed4d1d22a11bc7292c000124c";
     };
     logos-view-module = {
       url = "github:logos-co/logos-view-module/logos-core-nim";
