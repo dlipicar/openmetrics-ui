@@ -2,11 +2,11 @@
   description = "openmetrics-ui v2 — Sandboxed Qt-free C++20 openmetrics_ui_backend + QML UI (.lgx v1) for Logos Basecamp";
 
   inputs = {
-    logos-sdk-common.url = "github:logos-co/logos-sdk-common/e701e580de3b497ed4d1d22a11bc7292c000124c";
-    logos-sdk-cpp = {
-      url = "github:logos-co/logos-sdk-cpp/25e33c3eb0cb4cb97b3d798373dee7a791fa68ff";
-      inputs.logos-sdk-common.follows = "logos-sdk-common";
-    };
+    # logos-sdk-cpp master 30b904e: generated clients carry their contract root and schema response
+    # (`route_request()`), and request keys are 128 random bits (G339). logos-sdk-common is the one
+    # it pins (v0.1.11).
+    logos-sdk-cpp.url = "github:logos-co/logos-sdk-cpp/30b904e4260d803c95d17e403714bf7f22fc0b73";
+    logos-sdk-common.follows = "logos-sdk-cpp/logos-sdk-common";
     logos-core-nim = {
       url = "github:logos-co/logos-core-nim/d8f754ccd553f42e6cd0d87668da932daf3e7cbb";
       inputs.logos-sdk-common.follows = "logos-sdk-common";
@@ -65,14 +65,14 @@
           metricsSourceCddl = "${logos-sdk-common}/logos_sdk_common/contracts/lcn_metrics_source.cddl";
           lcnUiModelCddl = "${logos-view-module}/contracts/lcn_ui_model.cddl";
 
-          # Generated client headers + embedded CBOR schemas for `openmetrics_module` v1
-          # and `lcn.metrics_source`.
+          # Generated client headers for `openmetrics_module` v1 and `lcn.metrics_source`. Each client
+          # carries its contract's root and the `logos.schema_response` its routes need
+          # (`route_request()`).
           clientHeaders = pkgs.runCommand "openmetrics-ui-client-headers"
             {
               nativeBuildInputs = [
                 lcnCommon
                 logosSdkCpp
-                pkgs.python3
               ];
             }
             ''
@@ -87,40 +87,8 @@
               logos-cpp-gen render $out/lcn_NS_metrics_source.lcnbd --out:$out
               logos-cpp-gen client $out/lcn_NS_metrics_source.lcnbd --out:$out
 
-              python3 - "$out/openmetrics_module_types.h" "LOGOS_DOCUMENT_openmetrics_ROOT" "$out/openmetrics_module.root" <<'PY'
-              import re, sys
-              text = open(sys.argv[1]).read()
-              prefix = sys.argv[2]
-              words = [re.search(rf"#define {prefix}_{i} 0x([0-9a-fA-F]+)ULL", text).group(1).zfill(16) for i in range(4)]
-              open(sys.argv[3], "w").write("".join(words).lower())
-              PY
-
-              python3 - "$out/lcn_NS_metrics_source_types.h" "LOGOS_DOCUMENT_lcn_NS_metrics_source_ROOT" "$out/lcn_metrics_source.root" <<'PY'
-              import re, sys
-              text = open(sys.argv[1]).read()
-              prefix = sys.argv[2]
-              words = [re.search(rf"#define {prefix}_{i} 0x([0-9a-fA-F]+)ULL", text).group(1).zfill(16) for i in range(4)]
-              open(sys.argv[3], "w").write("".join(words).lower())
-              PY
-
-              python3 ${./tools/embed_schema_cbor.py} \
-                ${./contracts/external/openmetrics_module.cddl} \
-                $out/openmetrics_module_schema.hpp \
-                --namespace openmetrics_ui_schemas \
-                --symbol kOpenmetricsModuleSchemaCbor \
-                --guard LOGOS_OPENMETRICS_UI_OPENMETRICS_MODULE_SCHEMA_HPP
-
-              python3 ${./tools/embed_schema_cbor.py} \
-                ${metricsSourceCddl} \
-                $out/lcn_metrics_source_schema.hpp \
-                --namespace openmetrics_ui_schemas \
-                --symbol kLcnMetricsSourceSchemaCbor \
-                --guard LOGOS_OPENMETRICS_UI_LCN_METRICS_SOURCE_SCHEMA_HPP
-
               test -s $out/openmetrics_module_client.hpp
               test -s $out/lcn_NS_metrics_source_client.hpp
-              test -s $out/openmetrics_module_schema.hpp
-              test -s $out/lcn_metrics_source_schema.hpp
             '';
 
           # Canonical signed `.lgx` v1 package built via `mkLogosUiLgxPackage`
@@ -203,8 +171,6 @@
             grep -q 'name: "OpenmetricsUiBackendMetricsListModel"' "${openmetricsUiLgx}/qmltypes/openmetrics_ui_backend.qmltypes"
             {
               echo "openmetrics_ui_backend.root: $(cat ${contractRoot}/openmetrics_ui_backend.root)"
-              echo "openmetrics_module.root: $(cat ${clientHeaders}/openmetrics_module.root)"
-              echo "lcn_metrics_source.root: $(cat ${clientHeaders}/lcn_metrics_source.root)"
               cat "${openmetricsUiLgx}/verify-report.txt"
               echo "---"
               cat "${openmetricsUiLgx}/conform-report.txt"

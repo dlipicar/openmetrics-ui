@@ -2,6 +2,7 @@
 #define LOGOS_OPENMETRICS_UI_LOGOS_CLIENT_HPP
 
 #include "openmetrics_client_iface.hpp"
+#include "route_retry.hpp"
 
 #include <logos/sdk/consumer.hpp>
 #include <logos/sdk/provider.hpp>
@@ -42,21 +43,18 @@ private:
         std::shared_ptr<std::atomic<bool>> alive;
     };
 
-    ::logos::sdk::Result<::logos::sdk::Route> ensure_openmetrics_route(bool* was_cached = nullptr);
+    ::logos::sdk::Result<::logos::sdk::Route> ensure_openmetrics_route();
     void invalidate_openmetrics_route(std::uint64_t route_id) noexcept;
 
-    ::logos::sdk::Result<::logos::sdk::Route> ensure_target_route(const std::string& target_name,
-                                                                  bool* was_cached = nullptr);
+    ::logos::sdk::Result<::logos::sdk::Route> ensure_target_route(const std::string& target_name);
     void invalidate_target_route(const std::string& target_name, std::uint64_t route_id) noexcept;
 
     template <class Resp, class PrepareFn>
-    ::logos::sdk::Result<Resp> call_prepared(PrepareFn&& prepare_fn, std::uint64_t timeout_ms);
+    CallAttempt<Resp> call_prepared(PrepareFn&& prepare_fn, std::uint64_t timeout_ms);
     template <class Resp, class PrepareFn>
     ::logos::sdk::Result<Resp> invoke_openmetrics(PrepareFn&& prepare_fn, std::uint64_t timeout_ms);
 
     ::logos::sdk::RouteSet route_set_;
-    std::vector<std::uint8_t> openmetrics_schema_cbor_;
-    std::vector<std::uint8_t> metrics_source_schema_cbor_;
     std::uint64_t timeout_ms_ = 10000u;
     std::atomic<bool> closed_{false};
 

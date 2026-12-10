@@ -1395,15 +1395,12 @@
       "original": {
         "owner": "logos-co",
         "repo": "logos-sdk-common",
-        "rev": "e701e580de3b497ed4d1d22a11bc7292c000124c",
         "type": "github"
       }
     },
     "logos-sdk-cpp": {
       "inputs": {
-        "logos-sdk-common": [
-          "logos-sdk-common"
-        ],
+        "logos-sdk-common": "logos-sdk-common",
         "nixpkgs": [
           "logos-sdk-cpp",
           "logos-sdk-common",
@@ -1411,17 +1408,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1796514358,
-        "narHash": "sha256-Cjkte0MqP35ULt9Ot7R5nN0KstLAp4VDMR8p/qS6cc8=",
+        "lastModified": 1796858696,
+        "narHash": "sha256-W36Vce6HpBitvsX6gK4SEiJyMWqG1kmLxP1kUrOKtx8=",
         "owner": "logos-co",
         "repo": "logos-sdk-cpp",
-        "rev": "25e33c3eb0cb4cb97b3d798373dee7a791fa68ff",
+        "rev": "30b904e4260d803c95d17e403714bf7f22fc0b73",
         "type": "github"
       },
       "original": {
         "owner": "logos-co",
         "repo": "logos-sdk-cpp",
-        "rev": "25e33c3eb0cb4cb97b3d798373dee7a791fa68ff",
+        "rev": "30b904e4260d803c95d17e403714bf7f22fc0b73",
         "type": "github"
       }
     },
@@ -2370,7 +2367,10 @@
       "inputs": {
         "logos-core-nim": "logos-core-nim",
         "logos-module-builder": "logos-module-builder",
-        "logos-sdk-common": "logos-sdk-common",
+        "logos-sdk-common": [
+          "logos-sdk-cpp",
+          "logos-sdk-common"
+        ],
         "logos-sdk-cpp": "logos-sdk-cpp",
         "logos-view-module": "logos-view-module_2",
         "logos-view-module-runtime": "logos-view-module-runtime_2",

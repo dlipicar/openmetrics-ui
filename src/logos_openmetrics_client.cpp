@@ -1,9 +1,8 @@
 #include "logos_openmetrics_client.hpp"
 
 #include "lcn_NS_metrics_source_client.hpp"
-#include "lcn_metrics_source_schema.hpp"
 #include "openmetrics_module_client.hpp"
-#include "openmetrics_module_schema.hpp"
+#include "route_retry.hpp"
 
 #include <logos/sdk/cbor.hpp>
 #include <logos/sdk/codec.hpp>
@@ -12,7 +11,6 @@
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
-#include <random>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -75,12 +73,7 @@ ClientResult<T> from_sdk_failure(const Failure& f) {
 }  // namespace
 
 LogosOpenmetricsClient::LogosOpenmetricsClient(const Services& services, std::uint64_t call_timeout_ms)
-    : route_set_(RouteSet::create(services)),
-      openmetrics_schema_cbor_(openmetrics_ui_schemas::kOpenmetricsModuleSchemaCbor.begin(),
-                               openmetrics_ui_schemas::kOpenmetricsModuleSchemaCbor.end()),
-      metrics_source_schema_cbor_(openmetrics_ui_schemas::kLcnMetricsSourceSchemaCbor.begin(),
-                                  openmetrics_ui_schemas::kLcnMetricsSourceSchemaCbor.end()),
-      timeout_ms_(call_timeout_ms) {}
+    : route_set_(RouteSet::create(services)), timeout_ms_(call_timeout_ms) {}
 
 LogosOpenmetricsClient::~LogosOpenmetricsClient() { close(); }
 
@@ -102,8 +95,7 @@ void LogosOpenmetricsClient::close() noexcept {
     route_set_.close();
 }
 
-Result<Route> LogosOpenmetricsClient::ensure_openmetrics_route(bool* was_cached) {
-    if (was_cached) *was_cached = false;
+Result<Route> LogosOpenmetricsClient::ensure_openmetrics_route() {
     if (closed_.load(std::memory_order_acquire) || !route_set_) {
         return unexpected(Failure(ErrorCode::NotReady, "openmetrics_ui_backend is stopping"));
     }
@@ -111,7 +103,6 @@ Result<Route> LogosOpenmetricsClient::ensure_openmetrics_route(bool* was_cached)
         std::lock_guard<std::mutex> lock(route_mu_);
         if (openmetrics_route_ && openmetrics_route_->alive &&
             openmetrics_route_->alive->load(std::memory_order_acquire)) {
-            if (was_cached) *was_cached = true;
             return openmetrics_route_->route;
         }
     }
@@ -124,24 +115,13 @@ Result<Route> LogosOpenmetricsClient::ensure_openmetrics_route(bool* was_cached)
         std::lock_guard<std::mutex> lock(route_mu_);
         if (openmetrics_route_ && openmetrics_route_->alive &&
             openmetrics_route_->alive->load(std::memory_order_acquire)) {
-            if (was_cached) *was_cached = true;
             return openmetrics_route_->route;
         }
     }
 
-    static std::atomic<std::uint64_t> rk_seq{0};
-    static const std::uint64_t rk_nonce = [] {
-        std::random_device rd;
-        const auto t = static_cast<std::uint64_t>(
-            std::chrono::system_clock::now().time_since_epoch().count());
-        return (static_cast<std::uint64_t>(rd()) << 32) ^ static_cast<std::uint64_t>(rd()) ^ t;
-    }();
-    RouteRequest req;
-    req.cardinality = RouteCardinality::Single;
-    req.contract_root = ::logos::sdk::gen::doc_openmetrics::document.root;
-    req.schema_cbor = openmetrics_schema_cbor_;
-    req.request_key = "omui-" + std::to_string(rk_nonce) + "-" +
-                      std::to_string(rk_seq.fetch_add(1, std::memory_order_relaxed) + 1);
+    // [SPEC INTERFACE §5.1] The generated client's root and schema response; `open_route` makes the
+    // request key (G339).
+    const RouteRequest req = OpenmetricsModuleClient::route_request();
 
     auto alive = std::make_shared<std::atomic<bool>>(true);
     auto opened = route_set_.open_route(req, [alive](ErrorCode) {
@@ -191,8 +171,7 @@ void LogosOpenmetricsClient::invalidate_openmetrics_route(std::uint64_t route_id
     if (to_release) to_release->release();
 }
 
-Result<Route> LogosOpenmetricsClient::ensure_target_route(const std::string& target_name, bool* was_cached) {
-    if (was_cached) *was_cached = false;
+Result<Route> LogosOpenmetricsClient::ensure_target_route(const std::string& target_name) {
     if (closed_.load(std::memory_order_acquire) || !route_set_) {
         return unexpected(Failure(ErrorCode::NotReady, "openmetrics_ui_backend is stopping"));
     }
@@ -200,7 +179,6 @@ Result<Route> LogosOpenmetricsClient::ensure_target_route(const std::string& tar
         std::lock_guard<std::mutex> lock(route_mu_);
         auto it = target_routes_.find(target_name);
         if (it != target_routes_.end() && it->second.alive && it->second.alive->load(std::memory_order_acquire)) {
-            if (was_cached) *was_cached = true;
             return it->second.route;
         }
     }
@@ -213,24 +191,12 @@ Result<Route> LogosOpenmetricsClient::ensure_target_route(const std::string& tar
         std::lock_guard<std::mutex> lock(route_mu_);
         auto it = target_routes_.find(target_name);
         if (it != target_routes_.end() && it->second.alive && it->second.alive->load(std::memory_order_acquire)) {
-            if (was_cached) *was_cached = true;
             return it->second.route;
         }
     }
 
-    static std::atomic<std::uint64_t> rk_ms_seq{0};
-    static const std::uint64_t rk_ms_nonce = [] {
-        std::random_device rd;
-        const auto t = static_cast<std::uint64_t>(
-            std::chrono::system_clock::now().time_since_epoch().count());
-        return (static_cast<std::uint64_t>(rd()) << 32) ^ static_cast<std::uint64_t>(rd()) ^ t;
-    }();
-    RouteRequest req;
-    req.cardinality = RouteCardinality::AllRuntimeVisible;
-    req.contract_root = ::logos::sdk::gen::doc_lcn_NS_metrics_source::document.root;
-    req.schema_cbor = metrics_source_schema_cbor_;
-    req.request_key = "omms-" + std::to_string(rk_ms_nonce) + "-" +
-                      std::to_string(rk_ms_seq.fetch_add(1, std::memory_order_relaxed) + 1);
+    // [SPEC INTERFACE §5.1] Every visible `lcn.metrics_source` provider; this one keeps `target_name`'s.
+    const RouteRequest req = LcnNSMetricsSourceClient::route_request(RouteCardinality::AllRuntimeVisible);
 
     auto opened = route_set_.open_route(req);
     if (!opened) return unexpected(std::move(opened).error());
@@ -279,7 +245,7 @@ void LogosOpenmetricsClient::invalidate_target_route(const std::string& target_n
 }
 
 template <class Resp, class PrepareFn>
-Result<Resp> LogosOpenmetricsClient::call_prepared(PrepareFn&& prepare_fn, std::uint64_t timeout_ms) {
+CallAttempt<Resp> LogosOpenmetricsClient::call_prepared(PrepareFn&& prepare_fn, std::uint64_t timeout_ms) {
     struct WaitState {
         std::mutex mu;
         std::condition_variable cv;
@@ -295,10 +261,10 @@ Result<Resp> LogosOpenmetricsClient::call_prepared(PrepareFn&& prepare_fn, std::
         }
         wait->cv.notify_one();
     });
-    if (!prepared) return unexpected(std::move(prepared).error());
+    if (!prepared) return {CallStage::Unsent, unexpected(std::move(prepared).error())};
     if (auto sub = prepared->submit(); !sub) {
         prepared->release();
-        return unexpected(std::move(sub).error());
+        return {CallStage::Unsent, unexpected(std::move(sub).error())};
     }
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms + 1500u);
@@ -309,38 +275,32 @@ Result<Resp> LogosOpenmetricsClient::call_prepared(PrepareFn&& prepare_fn, std::
             lock.unlock();
             prepared->cancel();
             prepared->release();
-            return closed_.load(std::memory_order_acquire)
-                       ? unexpected(Failure(ErrorCode::Cancelled, "module shutting down"))
-                       : unexpected(Failure(ErrorCode::Timeout, "RPC timed out"));
+            return {CallStage::Abandoned, closed_.load(std::memory_order_acquire)
+                                              ? unexpected(Failure(ErrorCode::Cancelled, "module shutting down"))
+                                              : unexpected(Failure(ErrorCode::Timeout, "RPC timed out"))};
         }
         wait->cv.wait_until(lock, std::min(deadline, now + std::chrono::milliseconds(50)));
     }
     Result<Resp> out = std::move(wait->result);
     lock.unlock();
     prepared->release();
-    return out;
+    return {CallStage::Completed, std::move(out)};
 }
 
 template <class Resp, class PrepareFn>
 Result<Resp> LogosOpenmetricsClient::invoke_openmetrics(PrepareFn&& prepare_fn, std::uint64_t timeout_ms) {
-    auto is_stale = [](ErrorCode c) {
-        return c == ErrorCode::NotReady || c == ErrorCode::Transport || c == ErrorCode::NotAuthorised;
-    };
-    for (int attempt = 0; attempt < 2; ++attempt) {
-        bool was_cached = false;
-        auto route = ensure_openmetrics_route(&was_cached);
-        if (!route) return unexpected(std::move(route).error());
+    // [DECISIONS G348] Once more on a new route only when the first try is known not to have run
+    // (route_retry.hpp).
+    return call_with_retry<Resp>([&]() -> CallAttempt<Resp> {
+        auto route = ensure_openmetrics_route();
+        if (!route) return {CallStage::Unsent, unexpected(std::move(route).error())};
         const std::uint64_t rid = route->route_id();
         OpenmetricsModuleClient client(*route);
         auto r = call_prepared<Resp>(
             [&](auto&& cb) { return prepare_fn(client, std::forward<decltype(cb)>(cb)); }, timeout_ms);
-        if (!r && is_stale(r.error().code)) {
-            invalidate_openmetrics_route(rid);
-            if (attempt == 0 && was_cached) continue;
-        }
+        if (!r.result && route_is_suspect(r.result.error().code)) invalidate_openmetrics_route(rid);
         return r;
-    }
-    return unexpected(Failure(ErrorCode::NotReady, "openmetrics_module route unavailable"));
+    });
 }
 
 ClientResult<ExporterStartInfo> LogosOpenmetricsClient::start_exporter() {
@@ -424,8 +384,11 @@ ClientResult<std::vector<CollectedMetric>> LogosOpenmetricsClient::collect_targe
     LcnNSMetricsSourceClient client(*route);
     ::lcn::metrics_source::Collect_metrics_request req;
     auto r = call_prepared<::lcn::metrics_source::Collect_metrics_response>(
-        [&](auto&& cb) { return client.prepare_collect_metrics(req, timeout_ms_, std::forward<decltype(cb)>(cb)); },
-        timeout_ms_);
+                 [&](auto&& cb) {
+                     return client.prepare_collect_metrics(req, timeout_ms_, std::forward<decltype(cb)>(cb));
+                 },
+                 timeout_ms_)
+                 .result;
     if (!r) {
         if (r.error().code == ErrorCode::NotReady || r.error().code == ErrorCode::Transport) {
             invalidate_target_route(target_name, rid);
@@ -467,10 +430,11 @@ ClientResult<std::string> LogosOpenmetricsClient::collect_target_text(const std:
     LcnNSMetricsSourceClient client(*route);
     ::lcn::metrics_source::Collect_open_metrics_text_request req;
     auto r = call_prepared<::lcn::metrics_source::Collect_open_metrics_text_response>(
-        [&](auto&& cb) {
-            return client.prepare_collect_open_metrics_text(req, timeout_ms_, std::forward<decltype(cb)>(cb));
-        },
-        timeout_ms_);
+                 [&](auto&& cb) {
+                     return client.prepare_collect_open_metrics_text(req, timeout_ms_, std::forward<decltype(cb)>(cb));
+                 },
+                 timeout_ms_)
+                 .result;
     if (!r) {
         if (r.error().code == ErrorCode::NotReady || r.error().code == ErrorCode::Transport) {
             invalidate_target_route(target_name, rid);

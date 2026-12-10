@@ -1,10 +1,13 @@
 // Comprehensive C++20 unit + C ABI contract test suite for `openmetrics_ui_backend`
 // (`openmetrics-ui` v2 on `logos-core-nim`, `placement: "sandbox"`, `permissions: []`).
 
+#include "lcn_NS_metrics_source_client.hpp"
 #include "openmetrics_client_iface.hpp"
+#include "openmetrics_module_client.hpp"
 #include "openmetrics_parser.hpp"
 #include "openmetrics_ui_backend.hpp"
 #include "openmetrics_ui_engine.hpp"
+#include "route_retry.hpp"
 
 #include <logos/sdk/abi.hpp>
 #include <logos/sdk/cbor.hpp>
@@ -12,6 +15,7 @@
 
 #include <dlfcn.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -376,6 +380,62 @@ struct CabiHarness {
     }
 };
 
+void test_route_requests_are_generated() {
+    std::cout << "[routes] The route requests come from the generated clients...\n";
+    using ::logos::client::LcnNSMetricsSourceClient;
+    using ::logos::client::OpenmetricsModuleClient;
+    const ::logos::sdk::RouteRequest om = OpenmetricsModuleClient::route_request();
+    CHECK(om.contract_root == ::logos::sdk::gen::doc_openmetrics::document.root);
+    CHECK(om.schema_cbor.size() == OpenmetricsModuleClient::schema_response.size());
+    CHECK(std::equal(om.schema_cbor.begin(), om.schema_cbor.end(), OpenmetricsModuleClient::schema_response.begin()));
+    CHECK(om.cardinality == ::logos::sdk::RouteCardinality::Single);
+    CHECK(om.request_key.empty());  // `open_route` makes a fresh one (G339)
+    const ::logos::sdk::RouteRequest ms =
+        LcnNSMetricsSourceClient::route_request(::logos::sdk::RouteCardinality::AllRuntimeVisible);
+    CHECK(ms.contract_root == ::logos::sdk::gen::doc_lcn_NS_metrics_source::document.root);
+    CHECK(ms.schema_cbor.size() == LcnNSMetricsSourceClient::schema_response.size());
+    CHECK(ms.cardinality == ::logos::sdk::RouteCardinality::AllRuntimeVisible);
+}
+
+// [DECISIONS G348] Scripted attempts: what `invoke_openmetrics` does with each first outcome.
+int retry_attempts(openmetrics_ui_backend::CallStage stage, ::logos::sdk::ErrorCode code) {
+    using namespace openmetrics_ui_backend;
+    int n = 0;
+    auto r = call_with_retry<int>([&]() -> CallAttempt<int> {
+        ++n;
+        if (n == 1) return {stage, ::logos::sdk::unexpected(::logos::sdk::Failure(code, "scripted"))};
+        return {CallStage::Completed, 7};
+    });
+    CHECK(n == 1 || (r && *r == 7));
+    return n;
+}
+
+void test_retry_rule() {
+    std::cout << "[retry] A call is made again only when it did not run (G348)...\n";
+    using openmetrics_ui_backend::CallStage;
+    using ::logos::sdk::ErrorCode;
+    // Never again once it may have run: a `start` ending in TRANSPORT_ERROR is not repeated.
+    CHECK(retry_attempts(CallStage::Completed, ErrorCode::Transport) == 1);
+    CHECK(retry_attempts(CallStage::Completed, ErrorCode::Timeout) == 1);
+    CHECK(retry_attempts(CallStage::Completed, ErrorCode::Cancelled) == 1);
+    CHECK(retry_attempts(CallStage::Completed, ErrorCode::Module) == 1);
+    CHECK(retry_attempts(CallStage::Abandoned, ErrorCode::Timeout) == 1);
+    CHECK(retry_attempts(CallStage::Abandoned, ErrorCode::NotReady) == 1);
+    // Once more on a new route when it did not run.
+    CHECK(retry_attempts(CallStage::Unsent, ErrorCode::NotReady) == 2);
+    CHECK(retry_attempts(CallStage::Unsent, ErrorCode::NotAuthorised) == 2);
+    CHECK(retry_attempts(CallStage::Unsent, ErrorCode::Transport) == 2);
+    CHECK(retry_attempts(CallStage::Completed, ErrorCode::NotReady) == 2);
+    CHECK(retry_attempts(CallStage::Completed, ErrorCode::NotAuthorised) == 2);
+    CHECK(retry_attempts(CallStage::Unsent, ErrorCode::InvalidParams) == 1);
+    int n = 0;
+    auto r = openmetrics_ui_backend::call_with_retry<int>([&]() -> openmetrics_ui_backend::CallAttempt<int> {
+        ++n;
+        return {CallStage::Unsent, ::logos::sdk::unexpected(::logos::sdk::Failure(ErrorCode::NotReady, "scripted"))};
+    });
+    CHECK(n == 2 && !r && r.error().code == ErrorCode::NotReady);
+}
+
 void test_c_abi_dlopen_contract(const char* lib_path) {
     std::cout << "[3/3] Testing C ABI dlopen lifecycle & CBOR dispatch on " << lib_path << "...\n";
     CabiHarness::published_events.clear();
@@ -481,6 +541,8 @@ void test_c_abi_dlopen_contract(const char* lib_path) {
 int main(int argc, char** argv) {
     test_openmetrics_parser();
     test_engine_ring_buffer_deltas_and_dispatch();
+    test_route_requests_are_generated();
+    test_retry_rule();
     if (argc >= 2) {
         test_c_abi_dlopen_contract(argv[1]);
     }
