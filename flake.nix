@@ -2,14 +2,17 @@
   description = "openmetrics-ui v2 — Sandboxed Qt-free C++20 openmetrics_ui_backend + QML UI (.lgx v1) for Logos Basecamp";
 
   inputs = {
-    # logos-sdk-cpp master 30b904e: generated clients carry their contract root and schema response
-    # (`route_request()`), and request keys are 128 random bits (G339). logos-sdk-common is the one
-    # it pins (v0.1.11).
-    logos-sdk-cpp.url = "github:logos-co/logos-sdk-cpp/30b904e4260d803c95d17e403714bf7f22fc0b73";
+    # logos-sdk-cpp master 7b55e84: generated clients carry their contract root and schema response
+    # (`route_request()`, since 30b904e), request keys are 128 random bits (G339), and the route lease
+    # (`RouteLease`, on logos-sdk-common 3686c61: docs/ROUTE-LEASE.md) keeps the route. logos-sdk-common
+    # is the one it pins.
+    logos-sdk-cpp.url = "github:logos-co/logos-sdk-cpp/7b55e8460867f928dcba8763bdfc63502c25f1cc";
     logos-sdk-common.follows = "logos-sdk-cpp/logos-sdk-common";
+    # Core builds on the logos-sdk-common its nimble.lock holds (v0.1.11, e701e58); the SDK and the
+    # clients on the one logos-sdk-cpp pins.
     logos-core-nim = {
       url = "github:logos-co/logos-core-nim/d8f754ccd553f42e6cd0d87668da932daf3e7cbb";
-      inputs.logos-sdk-common.follows = "logos-sdk-common";
+      inputs.logos-sdk-common.url = "github:logos-co/logos-sdk-common/e701e580de3b497ed4d1d22a11bc7292c000124c";
     };
     logos-view-module = {
       url = "github:logos-co/logos-view-module/logos-core-nim";
@@ -149,6 +152,18 @@
                 ${lib.optionalString (!isDarwin) "-ldl"}
               ./test_openmetrics_ui_backend "${openmetricsUiLgx}/lib/libopenmetrics_ui_backend.${ext}" | tee report.txt
               grep -q 'OPENMETRICS_UI_BACKEND_TESTS_OK' report.txt
+              # openmetrics_module's route on the SDK's lease, against a Runtime Control whose routes end.
+              c++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror -Wno-missing-field-initializers -pthread \
+                -I${./src} \
+                -I${./tests} \
+                -I${logosSdkCpp}/include \
+                -I${logos-view-module}/include \
+                -I${clientHeaders} \
+                -o test_route_lease \
+                ${./tests/test_route_lease.cpp} \
+                ${./src/logos_openmetrics_client.cpp}
+              ./test_route_lease | tee -a report.txt
+              grep -q 'OPENMETRICS_ROUTE_LEASE_TESTS_OK' report.txt
             '';
             installPhase = ''
               mkdir -p $out
