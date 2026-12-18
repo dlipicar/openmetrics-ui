@@ -23,7 +23,7 @@ Canvas {
 
         const vals = []
         for (let i = 0; i < points.length; ++i) {
-            const v = Number(points[i].value_text !== undefined ? points[i].value_text : points[i].valueText)
+            const v = Number(points[i].valueText !== undefined ? points[i].valueText : points[i].value_text)
             if (isFinite(v))
                 vals.push(v)
         }

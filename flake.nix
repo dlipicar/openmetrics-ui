@@ -25,7 +25,7 @@
       flake = false;
     };
     logos-module-builder = {
-      url = "github:logos-co/logos-module-builder/logos-core-nim";
+      url = "github:logos-co/logos-module-builder/3675b41531c641433eb9d1bb4b40f22e900faccb";
       inputs.logos-sdk-cpp.follows = "logos-sdk-cpp";
       inputs.logos-sdk-common.follows = "logos-sdk-common";
       inputs.logos-core-nim.follows = "logos-core-nim";
@@ -66,6 +66,7 @@
           lcnCommon = logos-sdk-common.packages.${system}.lcn-common;
           logosSdkCpp = logos-sdk-cpp.packages.${system}.logos-sdk-cpp;
           mkLogosUiLgxPackage = logos-module-builder.lib.mkLogosUiLgxPackageFor system;
+          mkLogosAppLgxPackage = logos-module-builder.lib.mkLogosAppLgxPackageFor system;
 
           metricsSourceCddl = "${logos-sdk-common}/logos_sdk_common/contracts/lcn_metrics_source.cddl";
           lcnUiModelCddl = "${logos-view-module}/contracts/lcn_ui_model.cddl";
@@ -96,7 +97,7 @@
               test -s $out/lcn_NS_metrics_source_client.hpp
             '';
 
-          # Canonical signed `.lgx` v1 package built via `mkLogosUiLgxPackage`
+          # Canonical signed `.lgx` v1 package built via legacy `mkLogosUiLgxPackage` (kept until Phase 6 [D32])
           openmetricsUiLgx = mkLogosUiLgxPackage {
             packageName = "openmetrics-ui";
             version = "1.0.0";
@@ -117,6 +118,29 @@
               intent_actions = [ ];
               min_basecamp_version = "2.0.0";
             };
+            cmakeFlags = [
+              "-DLOGOS_CLIENTS_DIR=${clientHeaders}"
+            ];
+            devSign = true;
+            runConform = true;
+          };
+
+          # [G1280, G1281, G1285, B2-C1, B2-C5] Qt6-free multi-module `qt-host.presentation.1` `.lgx` package
+          # (`openmetrics_ui_backend` + `openmetrics_ui_view`), built via `mkLogosAppLgxPackage`.
+          openmetricsAppLgx = mkLogosAppLgxPackage {
+            packageName = "openmetrics-ui";
+            version = "1.0.0";
+            src = ./.;
+            moduleName = "openmetrics_ui_backend";
+            libName = "openmetrics_ui_backend";
+            contractFile = ./contracts/openmetrics_ui_backend.cddl;
+            supportFiles = [ lcnUiModelCddl ];
+            viewModuleName = "openmetrics_ui_view";
+            qmlDir = ./src/qml;
+            iconsDir = ./src/icons;
+            entry = "Main.qml";
+            title = "Metrics";
+            icon = "icon.png";
             cmakeFlags = [
               "-DLOGOS_CLIENTS_DIR=${clientHeaders}"
             ];
@@ -195,20 +219,82 @@
               echo "PASSED openmetrics-ui-lgx-verify-check"
             } | tee "$out/report.txt"
           '';
+
+          # [G1280, B2-C1, B2-C5] Verify multi-module `qt-host.presentation.1` `.lgx` package
+          # (`openmetrics_ui_backend` + `openmetrics_ui_view`).
+          appLgxVerifyCheck = pkgs.runCommand "openmetrics-ui-app-lgx-verify-check"
+            {
+              nativeBuildInputs = [
+                openmetricsAppLgx.lcnViewKit
+                openmetricsAppLgx.lcnViewStub
+                pkgs.b3sum
+              ];
+            }
+            ''
+              set -euo pipefail
+              mkdir -p $out
+              test -s "${openmetricsAppLgx}/openmetrics-ui-1.0.0.lgx"
+              test -s "${openmetricsAppLgx}/verify-report.txt"
+              test -s "${openmetricsAppLgx}/conform-report.txt"
+              grep -q 'package: openmetrics-ui 1.0.0' "${openmetricsAppLgx}/verify-report.txt"
+              grep -q 'module: openmetrics_ui_backend' "${openmetricsAppLgx}/verify-report.txt"
+              grep -q 'module: openmetrics_ui_view' "${openmetricsAppLgx}/verify-report.txt"
+              ! grep -q '^\[FAIL\]' "${openmetricsAppLgx}/conform-report.txt"
+
+              vdir="$(find "${openmetricsAppLgx}/staged/variants" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+              vid="$(basename "$vdir")"
+              case "$vid" in
+                linux-x86_64) stubPlat="linux-x86_64"; stubExt="so" ;;
+                linux-aarch64) stubPlat="linux-aarch64"; stubExt="so" ;;
+                darwin-aarch64) stubPlat="darwin-arm64"; stubExt="dylib" ;;
+                *) echo "unexpected variant id: $vid" >&2; exit 1 ;;
+              esac
+
+              # Verify untouched format-1 stub digest [STUB-FORMAT.md §6.1].
+              want="$(lcn-viewstub digest --format 1 --platform "$stubPlat" openmetrics_ui_view)"
+              got="$(b3sum --no-names "$vdir/lib/libopenmetrics_ui_view.view.$stubExt")"
+              [ "$want" = "$got" ] || { echo "stub digest mismatch: $got != $want" >&2; exit 1; }
+
+              # Verify mandatory B2-C1 backend descriptor + schema response inside `openmetrics_ui_view/`.
+              cmp "$vdir/openmetrics_ui_view/backend.lcnbd" "${openmetricsAppLgx.generated}/openmetrics_ui_backend.lcnbd"
+              cmp "$vdir/openmetrics_ui_view/backend.schema.cbor" "${openmetricsAppLgx.generated}/openmetrics_ui_backend.schema.cbor"
+              test -f "$vdir/openmetrics_ui_view/Main.qml"
+              test -f "$vdir/openmetrics_ui_view/SparklineCanvas.qml"
+              test -f "$vdir/openmetrics_ui_view/ClipboardProxy.qml"
+              test -f "$vdir/openmetrics_ui_view/SelectableText.qml"
+              test -f "$vdir/openmetrics_ui_view/icon.png"
+              test -f "$vdir/openmetrics_ui_view/view.cbor"
+
+              # Re-verify staged view directory via `lcn-view-kit`'s `logos-qml-check --view-dir`.
+              logos-qml-check --view-dir "$vdir/openmetrics_ui_view"
+
+              {
+                echo "variant: $vid"
+                echo "stub_digest: $got"
+                cat "${openmetricsAppLgx}/verify-report.txt"
+                echo "---"
+                cat "${openmetricsAppLgx}/conform-report.txt"
+                echo "PASSED openmetrics-ui-app-lgx-verify-check"
+              } | tee "$out/report.txt"
+            '';
         in
         {
           packages = {
             openmetrics-ui = openmetricsUiLgx;
+            ui-lgx = openmetricsUiLgx;
+            app-lgx = openmetricsAppLgx;
             default = openmetricsUiLgx;
             inherit clientHeaders contractRoot;
           };
           checks = {
             lgx-verify = lgxVerifyCheck;
+            app-lgx-verify = appLgxVerifyCheck;
             lcn-conform = openmetricsUiLgx.backendModule.conformCheck;
             unit-and-contract-tests = unitAndContractTests;
             default = pkgs.runCommand "openmetrics-ui-all-checks" { } ''
               mkdir -p $out
               cat "${lgxVerifyCheck}/report.txt" > "$out/report.txt"
+              cat "${appLgxVerifyCheck}/report.txt" >> "$out/report.txt"
               cat "${unitAndContractTests}/report.txt" >> "$out/report.txt"
             '';
           };

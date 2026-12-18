@@ -5,37 +5,40 @@ import QtQuick.Layouts
 import Logos.Theme
 import Logos.Controls
 import Logos.Layouts
+import Logos.View 1.0
 
-// Logos Metrics UI v2 — Sandboxed Qt-free C++20 `openmetrics_ui_backend` over LogosQmlBridge v2.
-// Zero `QProcess` spawning, zero `curl | tar` binary downloads (SEC-0010).
+// Logos Metrics UI v2 — Sandboxed Qt-free C++20 `openmetrics_ui_backend` over `Logos.View 1.0`
+// (`qt-host.presentation.1`). Zero `QProcess` spawning, zero `curl | tar` binary downloads (SEC-0010),
+// zero external URL launch (`Q-B2-4` / `B2-C5`).
 Rectangle {
     id: root
     objectName: "openmetricsUi"
     color: Theme.palette.background
 
-    readonly property string moduleName: "openmetrics_ui"
-    readonly property var backend: typeof logos !== "undefined" && logos ? logos.module(moduleName) : null
-    readonly property var targetsModel: typeof logos !== "undefined" && logos
-        ? logos.model(moduleName, "targets", true) : null
-    readonly property var metricsModel: typeof logos !== "undefined" && logos
-        ? logos.model(moduleName, "metrics", true) : null
+    readonly property bool ready: Backend.ready
+    readonly property var targetsModel: Backend.targets
+    readonly property var metricsModel: Backend.metrics
 
-    property bool ready: backend !== null && typeof logos !== "undefined" && logos
-        ? logos.isViewModuleReady(moduleName) : false
     property string externalDashboardUrl: "http://127.0.0.1:3000"
     property var historySeries: []
     property string statusBanner: ""
+    property string copyFeedback: ""
 
-    readonly property bool exporterRunning: ready && backend ? !!backend.running : false
-    readonly property string scrapeUrl: ready && backend ? (backend.scrapeUrl || "") : ""
-    readonly property int pollIntervalMs: ready && backend ? Number(backend.pollIntervalMs || 5000) : 5000
-    readonly property int targetsTotal: ready && backend ? Number(backend.targetsTotal || 0) : 0
-    readonly property int samplesTotal: ready && backend ? Number(backend.samplesTotal || 0) : 0
+    readonly property bool exporterRunning: root.ready && Boolean(Backend.running)
+    readonly property string scrapeUrl: root.ready ? (Backend.scrapeUrl ?? "") : ""
+    readonly property int pollIntervalMs: root.ready ? Number(Backend.pollIntervalMs ?? 5000) : 5000
+    readonly property int targetsTotal: root.ready ? Number(Backend.targetsTotal ?? 0) : 0
+    readonly property int samplesTotal: root.ready ? Number(Backend.samplesTotal ?? 0) : 0
     readonly property real margin: Theme.pageMargin(width)
 
     function formatErr(err, fallback) {
         if (!err) return fallback
         if (typeof err === "string") return err
+        const d = err.detail
+        if (d && typeof d === "object") {
+            const dMsg = d.detail || d.message || d.reason || d.code
+            if (dMsg) return String(dMsg)
+        }
         const f = err.failure || err.error || err
         if (typeof f === "string") return f
         const msg = (f && (f.detail || f.message || f.reason || f.code)) || (err.detail || err.message || err.reason || err.code)
@@ -43,14 +46,14 @@ Rectangle {
     }
 
     function refreshAll() {
-        if (!root.ready || !root.backend || typeof logos === "undefined" || !logos)
+        if (!root.ready)
             return
-        logos.watch(root.backend.refreshInfo(), function () {
+        Backend.refreshInfo().then(function () {
             root.statusBanner = ""
         }, function (err) {
             root.statusBanner = root.formatErr(err, "Failed to refresh info")
         })
-        logos.watch(root.backend.scrapeNow(), function () {
+        Backend.scrapeNow().then(function () {
             root.statusBanner = ""
             root.refreshHistory()
         }, function (err) {
@@ -59,10 +62,9 @@ Rectangle {
     }
 
     function refreshHistory() {
-        if (!root.ready || !root.backend || typeof logos === "undefined" || !logos)
+        if (!root.ready)
             return
-        logos.watch(
-            root.backend.historySnapshot({ max_points: 60 }),
+        Backend.historySnapshot({ maxPoints: 60 }).then(
             function (snap) {
                 root.historySeries = (snap && snap.series) ? snap.series.slice(0, 6) : []
             },
@@ -71,31 +73,46 @@ Rectangle {
     }
 
     function toggleExporter() {
-        if (!root.ready || !root.backend || typeof logos === "undefined" || !logos)
+        if (!root.ready)
             return
-        const call = root.exporterRunning ? root.backend.stopExporter() : root.backend.startExporter()
-        logos.watch(call, function () {
+        const call = root.exporterRunning ? Backend.stopExporter() : Backend.startExporter()
+        call.then(function () {
             root.statusBanner = ""
             root.refreshAll()
         }, function (err) {
-            root.statusBanner = (err && (err.detail || err.message || err.code)) || "Exporter toggle failed"
+            root.statusBanner = root.formatErr(err, "Exporter toggle failed")
         })
+    }
+
+    function showCopyFeedback(label) {
+        root.copyFeedback = label
+        copyFeedbackTimer.restart()
     }
 
     function copyScrapeEndpoint() {
-        if (!root.scrapeUrl || typeof logos === "undefined" || !logos)
+        if (!root.scrapeUrl)
             return
-        logos.request("copyToClipboard", { text: root.scrapeUrl }, function () {})
+        clipboard.copy(root.scrapeUrl)
+        root.showCopyFeedback("Scrape endpoint copied (or select the URL text directly).")
     }
 
-    function openExternalDashboard() {
+    function copyExternalDashboardUrl() {
         const url = externalUrlField.text.trim() || root.externalDashboardUrl
-        if (!url || typeof logos === "undefined" || !logos)
+        if (!url)
             return
-        logos.request("openUrl", { url: url }, function (env) {
-            if (env && !env.ok)
-                root.statusBanner = "Could not open external dashboard URL"
-        })
+        clipboard.copy(url)
+        root.showCopyFeedback("Dashboard URL copied — paste it into your browser (or select the URL text directly).")
+    }
+
+    ClipboardProxy {
+        id: clipboard
+    }
+
+    Timer {
+        id: copyFeedbackTimer
+        interval: 4000
+        repeat: false
+        onTriggered: root.copyFeedback = ""
     }
 
     Timer {
@@ -107,22 +124,21 @@ Rectangle {
     }
 
     Connections {
-        target: typeof logos !== "undefined" && logos ? logos : null
-        ignoreUnknownSignals: true
+        target: Backend
 
-        function onViewModuleReadyChanged(mod, isReady) {
-            if (mod !== root.moduleName)
-                return
-            root.ready = isReady && root.backend !== null
-            if (root.ready)
+        function onReadyChanged() {
+            if (Backend.ready)
                 root.refreshAll()
         }
 
-        function onViewModuleCrashed(mod) {
-            if (mod !== root.moduleName)
-                return
-            root.ready = false
-            root.statusBanner = "openmetrics_ui_backend disconnected"
+        function onStopped(error) {
+            root.statusBanner = root.formatErr(error, "openmetrics_ui_backend disconnected")
+        }
+
+        function onError(event) {
+            const msg = event && (event.message || event.code)
+            if (msg)
+                root.statusBanner = String(msg)
         }
     }
 
@@ -186,11 +202,11 @@ Rectangle {
                 spacing: Theme.spacing.xlarge
 
                 LogosText {
-                    visible: root.statusBanner !== "" || (root.ready && root.backend && root.backend.lastError !== "")
+                    visible: root.statusBanner !== "" || (root.ready && (Backend.lastError ?? "") !== "")
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     color: Theme.palette.error
-                    text: root.statusBanner !== "" ? root.statusBanner : (root.backend ? root.backend.lastError : "")
+                    text: root.statusBanner !== "" ? root.statusBanner : (Backend.lastError ?? "")
                 }
 
                 // ── Module Summary Cards ─────────────────────────────────────
@@ -211,18 +227,18 @@ Rectangle {
 
                         LogosStatCard {
                             label: "Storage Module"
-                            value: root.ready && root.backend ? String(root.backend.storagePeers) + " peers" : "–"
-                            caption: (root.ready && root.backend ? root.backend.storageSeries : 0) + " series"
+                            value: root.ready ? (String(Backend.storagePeers ?? "0") + " peers") : "–"
+                            caption: String(root.ready ? (Backend.storageSeries ?? 0) : 0) + " series"
                         }
                         LogosStatCard {
                             label: "Delivery Module"
-                            value: root.ready && root.backend ? String(root.backend.deliveryPeers) + " peers" : "–"
-                            caption: (root.ready && root.backend ? root.backend.deliverySeries : 0) + " series"
+                            value: root.ready ? (String(Backend.deliveryPeers ?? "0") + " peers") : "–"
+                            caption: String(root.ready ? (Backend.deliverySeries ?? 0) : 0) + " series"
                         }
                         LogosStatCard {
                             label: "Blockchain Module"
-                            value: root.ready && root.backend ? ("slot " + String(root.backend.blockchainTipSlot)) : "–"
-                            caption: (root.ready && root.backend ? root.backend.blockchainSeries : 0) + " series"
+                            value: root.ready ? ("slot " + String(Backend.blockchainTipSlot ?? "0")) : "–"
+                            caption: String(root.ready ? (Backend.blockchainSeries ?? 0) : 0) + " series"
                         }
                         LogosStatCard {
                             label: "Total Samples"
@@ -252,9 +268,13 @@ Rectangle {
                             variant: LogosButton.Variant.Secondary
                             enabled: root.ready
                             onClicked: {
-                                logos.watch(root.backend.clearHistory(), function () {
+                                if (!root.ready)
+                                    return
+                                Backend.clearHistory().then(function () {
                                     root.historySeries = []
-                                }, function () {})
+                                }, function (err) {
+                                    root.statusBanner = root.formatErr(err, "Failed to clear history")
+                                })
                             }
                         }
                     }
@@ -280,7 +300,7 @@ Rectangle {
                                     LogosText {
                                         Layout.fillWidth: true
                                         elide: Text.ElideRight
-                                        text: modelData.name + (modelData.module_label ? (" · " + modelData.module_label) : "")
+                                        text: modelData.name + (modelData.moduleLabel ? (" · " + modelData.moduleLabel) : "")
                                         font.weight: Theme.typography.weightBold
                                     }
                                     SparklineCanvas {
@@ -314,11 +334,12 @@ Rectangle {
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: Theme.spacing.small
-                            LogosText {
+                            SelectableText {
+                                objectName: "scrapeEndpointText"
                                 Layout.fillWidth: true
                                 font.family: Theme.typography.mono
+                                wrapMode: TextEdit.WrapAnywhere
                                 text: root.scrapeUrl !== "" ? root.scrapeUrl : "Exporter stopped"
-                                elide: Text.ElideMiddle
                             }
                             LogosButton {
                                 objectName: "copyScrapeEndpointButton"
@@ -334,17 +355,39 @@ Rectangle {
                             spacing: Theme.spacing.small
                             LogosTextField {
                                 id: externalUrlField
+                                objectName: "externalDashboardUrlField"
                                 Layout.fillWidth: true
                                 text: root.externalDashboardUrl
                                 placeholderText: "External Grafana / Prometheus dashboard URL"
                             }
                             LogosButton {
-                                objectName: "openExternalDashboardButton"
-                                text: "Open External Dashboard"
+                                objectName: "copyExternalDashboardButton"
+                                text: "Copy Dashboard URL"
                                 variant: LogosButton.Variant.Secondary
                                 compact: true
-                                onClicked: root.openExternalDashboard()
+                                enabled: (externalUrlField.text.trim() || root.externalDashboardUrl) !== ""
+                                onClicked: root.copyExternalDashboardUrl()
                             }
+                        }
+
+                        SelectableText {
+                            objectName: "externalDashboardUrlDisplay"
+                            Layout.fillWidth: true
+                            font.family: Theme.typography.mono
+                            font.pixelSize: Theme.typography.secondaryText
+                            color: Theme.palette.textSecondary
+                            wrapMode: TextEdit.WrapAnywhere
+                            text: externalUrlField.text.trim() || root.externalDashboardUrl
+                        }
+
+                        LogosText {
+                            objectName: "copyFeedbackText"
+                            visible: root.copyFeedback !== ""
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            font.pixelSize: Theme.typography.secondaryText
+                            color: Theme.palette.textSecondary
+                            text: root.copyFeedback
                         }
                     }
                 }
@@ -395,14 +438,15 @@ Rectangle {
                                     variant: LogosButton.Variant.Secondary
                                     enabled: root.ready
                                     onClicked: {
-                                        logos.watch(
-                                            root.backend.collectTargetMetrics({
-                                                target_name: model.name,
-                                                format: model.format
-                                            }),
+                                        if (!root.ready)
+                                            return
+                                        Backend.collectTargetMetrics({
+                                            targetName: model.name,
+                                            format: model.format
+                                        }).then(
                                             function () { root.refreshHistory() },
                                             function (err) {
-                                                root.statusBanner = (err && (err.detail || err.message || err.code)) || "Collect failed"
+                                                root.statusBanner = root.formatErr(err, "Collect failed")
                                             }
                                         )
                                     }
@@ -442,13 +486,16 @@ Rectangle {
                             compact: true
                             enabled: root.ready
                             onClicked: {
-                                logos.watch(
-                                    root.backend.setFilter({
-                                        module_label: filterModuleField.text.trim(),
-                                        query: filterQueryField.text.trim()
-                                    }),
+                                if (!root.ready)
+                                    return
+                                Backend.setFilter({
+                                    moduleLabel: filterModuleField.text.trim(),
+                                    query: filterQueryField.text.trim()
+                                }).then(
                                     function () {},
-                                    function () {}
+                                    function (err) {
+                                        root.statusBanner = root.formatErr(err, "Failed to apply filter")
+                                    }
                                 )
                             }
                         }
