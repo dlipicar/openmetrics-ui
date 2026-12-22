@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -342,7 +343,7 @@ struct CabiHarness {
         return logos_result_t{LOGOS_ERR_NOT_READY, nullptr, nullptr, 0};
     }
     static logos_result_t stub_conn(const logos_runtime_control_binding_t*, const std::uint8_t*, std::size_t,
-                                    const std::uint8_t[32], logos_runtime_control_binding_t*) {
+                                    const std::uint8_t[32], logos_runtime_control_binding_t*, std::uint64_t*) {
         return logos_result_t{LOGOS_ERR_NOT_READY, nullptr, nullptr, 0};
     }
     static void stub_rel(logos_runtime_control_binding_t*) {}
@@ -360,8 +361,10 @@ struct CabiHarness {
         static const char kRt[] = "test-rt";
         static const char kMod[] = "basecamp_bridge";
         out->kind = LOGOS_CALLER_MODULE;
-        out->runtime_instance_id = logos_utf8_view_t{reinterpret_cast<const std::uint8_t*>(kRt), sizeof(kRt) - 1u};
-        out->module_instance_id = logos_utf8_view_t{reinterpret_cast<const std::uint8_t*>(kMod), sizeof(kMod) - 1u};
+        out->value.module.runtime_instance_id =
+            logos_utf8_view_t{reinterpret_cast<const std::uint8_t*>(kRt), sizeof(kRt) - 1u};
+        out->value.module.module_instance_id =
+            logos_utf8_view_t{reinterpret_cast<const std::uint8_t*>(kMod), sizeof(kMod) - 1u};
         return logos_result_t{LOGOS_OK, nullptr, nullptr, 0};
     }
     static bool stub_is_cancelled(const logos_invocation_context_t*) { return false; }
@@ -420,6 +423,8 @@ void test_c_abi_dlopen_contract(const char* lib_path) {
     logos_runtime_control_vtable_t rc_vt{};
     rc_vt.abi_version = ::logos::sdk::kRuntimeControlVtableAbiVersion;
     rc_vt.struct_size = sizeof(rc_vt);
+    std::memcpy(rc_vt.schema_root, ::logos::sdk::gen::desc_openmetrics_ui_backend::expected_rc_schema_root.data(),
+                sizeof(rc_vt.schema_root));
     rc_vt.call = &CabiHarness::stub_call;
     rc_vt.release_response = &CabiHarness::stub_release_resp;
     rc_vt.subscribe = &CabiHarness::stub_sub;
