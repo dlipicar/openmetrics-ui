@@ -6,10 +6,10 @@
     # (`route_request()`, since 30b904e), request keys are 128 random bits (G339), and the route lease
     # (`RouteLease`, on logos-sdk-common 3686c61: docs/ROUTE-LEASE.md) keeps the route. logos-sdk-common
     # is the one it pins.
-    logos-sdk-cpp.url = "github:logos-co/logos-sdk-cpp/226ea98ef0c185d613a346f07e22329008a4c0f3";
+    logos-sdk-cpp.url = "github:logos-co/logos-sdk-cpp/8bae99a30154625f6146d8159cd5553176cf4ea1";
     logos-sdk-common.follows = "logos-sdk-cpp/logos-sdk-common";
     logos-core-nim = {
-      url = "github:logos-co/logos-core-nim/f1f4a70028a7437799f957b1b5720422062f7bb6";
+      url = "github:logos-co/logos-core-nim/e35ac5bf049ae93f2849d9071311e5ae782f1665";
       inputs.logos-sdk-common.follows = "logos-sdk-common";
     };
     logos-view-module = {
